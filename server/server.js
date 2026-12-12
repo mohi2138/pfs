@@ -10,23 +10,38 @@ import PFS from "./model/pfs.js";
 import Firm from "./model/firm.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
-import fs from "fs";
+import { v2 as cloudinary } from "cloudinary";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-fs.mkdirSync(path.join(__dirname, "uploads"), { recursive: true });
 
 dotenv.config();
+
+// Cloudinary (keys come from environment variables, never hard-coded)
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
+
 const app = express();
 app.use(cors());
 app.use(express.json());
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, path.join(__dirname, "uploads")),
-  filename: (req, file, cb) => cb(null, Date.now() + "-" + file.originalname),
+// Files are kept in memory, then sent to Cloudinary (nothing is saved on the server disk)
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
 });
-const upload = multer({ storage });
+
+const uploadToCloudinary = (buffer) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "partner/firms", resource_type: "auto" },
+      (error, result) => (error ? reject(error) : resolve(result)),
+    );
+    stream.end(buffer);
+  });
 
 await connectDB();
 
@@ -83,7 +98,10 @@ app.post("/login", async (req, res) => {
 app.post("/firms", upload.single("firmLayout"), async (req, res) => {
   try {
     const data = { ...req.body };
-    if (req.file) data.firmLayout = "/uploads/" + req.file.filename;
+    if (req.file) {
+      const result = await uploadToCloudinary(req.file.buffer);
+      data.firmLayout = result.secure_url;
+    }
     // parse firmBoundary if sent as JSON string
     if (typeof data.firmBoundary === "string") {
       try {
