@@ -10,9 +10,11 @@ import PFS from "./model/pfs.js";
 import Firm from "./model/firm.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
+import fs from "fs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+fs.mkdirSync(path.join(__dirname, "uploads"), { recursive: true });
 
 dotenv.config();
 const app = express();
@@ -84,7 +86,9 @@ app.post("/firms", upload.single("firmLayout"), async (req, res) => {
     if (req.file) data.firmLayout = "/uploads/" + req.file.filename;
     // parse firmBoundary if sent as JSON string
     if (typeof data.firmBoundary === "string") {
-      try { data.firmBoundary = JSON.parse(data.firmBoundary); } catch (e) {}
+      try {
+        data.firmBoundary = JSON.parse(data.firmBoundary);
+      } catch (e) {}
     }
     const firm = await Firm.create(data);
     res.status(201).json(firm);
