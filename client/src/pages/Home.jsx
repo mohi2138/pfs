@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import api from "../api.js";
 import FirmHistory from "./FirmHistory.jsx";
 import "./Home.css";
 
@@ -45,8 +46,14 @@ const cardDefs = [
 
 export default function Home() {
   const token = localStorage.getItem("token");
+  const navigate = useNavigate();
   const [activeStep, setActiveStep] = useState(null);
   const [unlocked, setUnlocked] = useState(1);
+  const [firms, setFirms] = useState([]);
+
+  useEffect(() => {
+    api.get("/firms").then((r) => setFirms(r.data)).catch(() => {});
+  }, []);
 
   if (!token) {
     return <Navigate to="/login" replace />;
@@ -55,6 +62,18 @@ export default function Home() {
   const handleUnlock = (stepIdx) => {
     setUnlocked((u) => Math.max(u, stepIdx + 2));
   };
+
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    navigate("/login");
+  };
+
+  // decode email from token (best-effort)
+  let userEmail = "";
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    userEmail = payload.email || "";
+  } catch (e) {}
 
   return (
     <div className="home-page">
@@ -69,6 +88,16 @@ export default function Home() {
           </div>
           <img className="home-logo" src="/logos/b.png" alt="Department of Agricultural Extension" />
         </header>
+
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "10px", marginTop: "12px" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "6px 12px", background: "#f7f3e8", borderRadius: "20px", fontSize: "0.85rem", color: "#1f2a6b", fontWeight: 600 }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>
+            {userEmail || "User"}
+          </span>
+          <button onClick={handleLogout} style={{ padding: "6px 14px", background: "#d62828", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 600, fontSize: "0.85rem" }}>
+            Logout
+          </button>
+        </div>
 
         <section className="home-hero">
           <span className="home-hero-tag">GAP Certification Portal</span>
@@ -122,6 +151,48 @@ export default function Home() {
           <FirmHistory initialStep={activeStep ?? 0} onUnlock={handleUnlock} />
         </section>
 
+        {firms.length > 0 && (
+          <section className="home-content" style={{ marginTop: "24px" }}>
+            <span className="home-content-title">Submitted Firm Records</span>
+            <div style={{ overflowX: "auto" }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Firm Line No.</th>
+                    <th>Mouza</th>
+                    <th>District</th>
+                    <th>Submitted</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {firms.map((f) => (
+                    <tr key={f._id}>
+                      <td>{f.firmLineNumber}</td>
+                      <td>{f.firmMouza}</td>
+                      <td>{f.district}</td>
+                      <td>{new Date(f.createdAt).toLocaleDateString()}</td>
+                      <td style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          onClick={() => window.open(`http://localhost:5000/firms/${f._id}/pdf`, "_blank")}
+                          style={{ padding: "4px 8px", background: "#1f2a6b", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.75rem" }}
+                        >
+                          View
+                        </button>
+                        <button
+                          onClick={() => window.open(`http://localhost:5000/firms/${f._id}/pdf`, "_blank")}
+                          style={{ padding: "4px 8px", background: "#00a94f", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.75rem" }}
+                        >
+                          PDF
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
         <footer className="home-footer">
           <div className="home-footer-item">
             <img src="/logos/a.png" alt="ARMS" className="home-footer-logo" />
