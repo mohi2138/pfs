@@ -1,0 +1,363 @@
+/* ============================================================
+   Signup page — styled after the PARTNER "Project Progress" slide
+   ============================================================ */
+@import url("https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Poppins:wght@400;500;600&display=swap");
+
+.signup-page {
+  --su-cream: #fff9ee;
+  --su-paper: #fffdf7;
+  --su-line: #e6dcc3;
+  --su-green: #00a94f;
+  --su-green-dark: #008a40;
+  --su-navy: #1f2a6b;
+  --su-text: #1b1b1b;
+  --su-muted: #8a8170;
+  --su-red: #d62828;
+
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 32px 16px;
+  background: #efe9da;
+  font-family: "Poppins", sans-serif;
+  box-sizing: border-box;
+}
+
+.signup-page *,
+.signup-page *::before,
+.signup-page *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Card (the "slide") ---------- */
+.signup-card {
+  width: 100%;
+  max-width: 980px;
+  background: var(--su-cream);
+  border: 1px solid var(--su-line);
+  box-shadow: 0 12px 36px rgba(31, 42, 107, 0.14);
+  padding: 32px 44px 24px;
+}
+
+/* ---------- Header: logo | title | logo ---------- */
+.signup-header {
+  display: grid;
+  grid-template-columns: 96px 1fr 96px;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.signup-logo {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.signup-title {
+  margin: 0;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--su-text);
+}
+
+.signup-partner {
+  margin-top: 4px;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--su-navy);
+}
+
+/* ---------- Green banner ---------- */
+.signup-banner {
+  margin: 24px 0 14px;
+  padding: 12px 16px;
+  background: var(--su-green);
+  color: #fff;
+  text-align: center;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 2.4rem;
+  font-weight: 400;
+}
+
+.signup-subtitle {
+  margin: 0 0 8px;
+  text-align: center;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--su-green);
+}
+
+/* ---------- Form sections ---------- */
+.signup-section {
+  position: relative;
+  margin-top: 26px;
+  padding: 24px 20px 6px;
+  background: var(--su-paper);
+  border: 1px solid var(--su-line);
+  border-radius: 10px;
+}
+
+.signup-section-title {
+  position: absolute;
+  top: -12px;
+  left: 16px;
+  padding: 3px 14px;
+  background: var(--su-navy);
+  color: #fff;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.signup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0 20px;
+}
+
+.signup-address-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 20px;
+}
+
+/* ---------- Floating-label input ---------- */
+.signup-field {
+  position: relative;
+  margin-bottom: 18px;
+}
+
+.signup-field input {
+  width: 100%;
+  height: 52px;
+  padding: 18px 14px 6px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: var(--su-navy);
+  background: #fff;
+  border: 1.5px solid #d8ccb0;
+  border-radius: 8px;
+  outline: none;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    background 0.2s;
+}
+
+.signup-field input:hover {
+  border-color: #bfb193;
+}
+
+.signup-field input:focus {
+  border-color: var(--su-green);
+  box-shadow: 0 0 0 3px rgba(0, 169, 79, 0.15);
+}
+
+.signup-field label {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.9rem;
+  color: var(--su-muted);
+  pointer-events: none;
+  transition: all 0.18s ease;
+}
+
+.signup-field input:focus + label,
+.signup-field input:not(:placeholder-shown) + label {
+  top: 12px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--su-green);
+}
+
+.signup-field .req {
+  color: var(--su-red);
+  margin-left: 2px;
+}
+
+/* Password show/hide */
+.signup-field.has-toggle input {
+  padding-right: 64px;
+}
+
+.signup-toggle {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--su-navy);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.signup-toggle:hover {
+  background: rgba(31, 42, 107, 0.08);
+}
+
+/* "Same as permanent" checkbox */
+.signup-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 0;
+  font-size: 0.85rem;
+  color: var(--su-navy);
+  cursor: pointer;
+}
+
+.signup-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--su-green);
+}
+
+/* ---------- Button & link ---------- */
+.signup-btn {
+  width: 100%;
+  margin-top: 24px;
+  padding: 14px;
+  background: var(--su-navy);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    transform 0.1s;
+}
+
+.signup-btn:hover {
+  background: var(--su-green);
+}
+
+.signup-btn:active {
+  transform: translateY(1px);
+}
+
+.signup-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.signup-switch {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--su-muted);
+}
+
+.signup-switch a {
+  color: var(--su-green-dark);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.signup-switch a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Footer: partners ---------- */
+.signup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--su-line);
+}
+
+.signup-footer-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.signup-footer-logo {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.signup-footer-text {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--su-navy);
+  line-height: 1.3;
+}
+.signup-footer-logo--matrix {
+  width: 96-px;
+  height: 96px;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 860px) {
+  .signup-address-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .signup-card {
+    padding: 20px 16px;
+  }
+  .signup-header {
+    grid-template-columns: 56px 1fr 56px;
+    gap: 8px;
+  }
+  .signup-logo {
+    width: 56px;
+    height: 56px;
+  }
+  .signup-title {
+    font-size: 0.85rem;
+  }
+  .signup-partner {
+    font-size: 1rem;
+  }
+  .signup-banner {
+    font-size: 1.6rem;
+  }
+  .signup-subtitle {
+    font-size: 0.75rem;
+  }
+  .signup-grid {
+    grid-template-columns: 1fr;
+  }
+  .signup-footer {
+    justify-content: center;
+  }
+}

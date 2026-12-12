@@ -1,0 +1,310 @@
+/* ============================================================
+   Login page — styled after the PARTNER "Project Progress" slide
+   ============================================================ */
+@import url("https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Poppins:wght@400;500;600&display=swap");
+
+.login-page {
+  --lg-cream: #fff9ee;
+  --lg-line: #e6dcc3;
+  --lg-green: #00a94f;
+  --lg-green-dark: #008a40;
+  --lg-navy: #1f2a6b;
+  --lg-text: #1b1b1b;
+  --lg-muted: #8a8170;
+  --lg-red: #d62828;
+
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 32px 16px;
+  background: #efe9da;
+  font-family: "Poppins", sans-serif;
+  box-sizing: border-box;
+}
+
+.login-page *,
+.login-page *::before,
+.login-page *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Card ---------- */
+.login-card {
+  width: 100%;
+  max-width: 720px;
+  background: var(--lg-cream);
+  border: 1px solid var(--lg-line);
+  box-shadow: 0 12px 36px rgba(31, 42, 107, 0.14);
+  padding: 30px 40px 22px;
+}
+
+/* ---------- Header ---------- */
+.login-header {
+  display: grid;
+  grid-template-columns: 76px 1fr 76px;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.login-logo {
+  width: 76px;
+  height: 76px;
+  object-fit: contain;
+}
+
+.login-title {
+  margin: 0;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--lg-text);
+}
+
+.login-partner {
+  margin-top: 4px;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--lg-navy);
+}
+
+/* ---------- Banner ---------- */
+.login-banner {
+  margin: 22px 0 12px;
+  padding: 10px 16px;
+  background: var(--lg-green);
+  color: #fff;
+  text-align: center;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 2.2rem;
+}
+
+.login-subtitle {
+  margin: 0 0 22px;
+  text-align: center;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--lg-green);
+}
+
+/* ---------- Form ---------- */
+.login-form {
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.login-field {
+  position: relative;
+  margin-bottom: 18px;
+}
+
+.login-field input {
+  width: 100%;
+  height: 54px;
+  padding: 18px 14px 6px 44px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  color: var(--lg-navy);
+  background: #fff;
+  border: 1.5px solid #d8ccb0;
+  border-radius: 8px;
+  outline: none;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.login-field input:hover {
+  border-color: #bfb193;
+}
+
+.login-field input:focus {
+  border-color: var(--lg-green);
+  box-shadow: 0 0 0 3px rgba(0, 169, 79, 0.15);
+}
+
+/* Icon on the left */
+.login-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  color: var(--lg-muted);
+  pointer-events: none;
+  transition: color 0.2s;
+}
+
+.login-field input:focus ~ .login-icon {
+  color: var(--lg-green);
+}
+
+/* Floating label */
+.login-field label {
+  position: absolute;
+  left: 44px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.9rem;
+  color: var(--lg-muted);
+  pointer-events: none;
+  transition: all 0.18s ease;
+}
+
+.login-field input:focus + label,
+.login-field input:not(:placeholder-shown) + label {
+  top: 12px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--lg-green);
+}
+
+/* Password show/hide */
+.login-field.has-toggle input {
+  padding-right: 64px;
+}
+
+.login-toggle {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--lg-navy);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.login-toggle:hover {
+  background: rgba(31, 42, 107, 0.08);
+}
+
+/* ---------- Button & link ---------- */
+.login-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 14px;
+  background: var(--lg-navy);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    transform 0.1s;
+}
+
+.login-btn:hover {
+  background: var(--lg-green);
+}
+
+.login-btn:active {
+  transform: translateY(1px);
+}
+
+.login-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login-switch {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--lg-muted);
+}
+
+.login-switch a {
+  color: var(--lg-green-dark);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-switch a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Footer ---------- */
+.login-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lg-line);
+}
+
+.login-footer-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.login-footer-logo {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.login-footer-logo--matrix {
+  width: 80px;
+  height: 80px;
+}
+
+.login-footer-text {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--lg-navy);
+  line-height: 1.3;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 520px) {
+  .login-card {
+    padding: 20px 16px;
+  }
+  .login-header {
+    grid-template-columns: 50px 1fr 50px;
+    gap: 6px;
+  }
+  .login-logo {
+    width: 50px;
+    height: 50px;
+  }
+  .login-title {
+    font-size: 0.72rem;
+  }
+  .login-banner {
+    font-size: 1.6rem;
+  }
+  .login-subtitle {
+    font-size: 0.68rem;
+  }
+  .login-footer img {
+    height: 34px;
+  }
+}

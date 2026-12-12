@@ -1,0 +1,30 @@
+import mongoose from "mongoose";
+
+const addressSchema = new mongoose.Schema(
+  {
+    village: { type: String, required: true },
+    postOffice: { type: String, required: true },
+    upzilla: { type: String, required: true },
+    district: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true },
+    groupName: { type: String, required: true },
+    fatherName: { type: String, required: true },
+    motherName: { type: String, required: true },
+    permanentAddress: { type: addressSchema, required: true },
+    presentAddress: { type: addressSchema, required: true },
+    mobile: { type: String, required: true },
+    email: { type: String, required: true, unique: true },
+    password: { type: String, required: true },
+    website: { type: String },
+  },
+  { timestamps: true }
+);
+
+const User = mongoose.model("User", userSchema);
+export default User;
