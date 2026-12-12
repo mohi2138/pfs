@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import api from "../api.js";
+import api, { API_BASE } from "../api.js";
 import FirmHistory from "./FirmHistory.jsx";
 import "./Home.css";
 
@@ -174,13 +174,13 @@ export default function Home() {
                       <td>{new Date(f.createdAt).toLocaleDateString()}</td>
                       <td style={{ display: "flex", gap: "6px" }}>
                         <button
-                          onClick={() => window.open(`http://localhost:5000/firms/${f._id}/pdf`, "_blank")}
+                          onClick={() => window.open(`${API_BASE}/firms/${f._id}/pdf`, "_blank")}
                           style={{ padding: "4px 8px", background: "#1f2a6b", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.75rem" }}
                         >
                           View
                         </button>
                         <button
-                          onClick={() => window.open(`http://localhost:5000/firms/${f._id}/pdf`, "_blank")}
+                          onClick={() => window.open(`${API_BASE}/firms/${f._id}/pdf`, "_blank")}
                           style={{ padding: "4px 8px", background: "#00a94f", color: "#fff", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.75rem" }}
                         >
                           PDF
