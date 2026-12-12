@@ -102,12 +102,12 @@ app.post("/firms", upload.single("firmLayout"), async (req, res) => {
       const result = await uploadToCloudinary(req.file.buffer);
       data.firmLayout = result.secure_url;
     }
-    // parse firmBoundary if sent as JSON string
-    if (typeof data.firmBoundary === "string") {
-      try {
-        data.firmBoundary = JSON.parse(data.firmBoundary);
-      } catch (e) {}
-    }
+    // parse JSON-stringified nested objects
+    ["firmBoundary", "soilNutrients", "phTest", "soilSalinity"].forEach((k) => {
+      if (typeof data[k] === "string") {
+        try { data[k] = JSON.parse(data[k]); } catch (e) {}
+      }
+    });
     const firm = await Firm.create(data);
     res.status(201).json(firm);
   } catch (error) {

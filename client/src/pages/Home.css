@@ -184,7 +184,9 @@
 .home-actions {
   display: flex;
   justify-content: center;
-  margin-top: -22px; /* overlaps the hero slightly */
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: -22px;
   padding: 0 16px;
   position: relative;
   z-index: 2;
@@ -195,20 +197,22 @@
   align-items: center;
   gap: 16px;
   width: 100%;
-  max-width: 560px;
-  padding: 18px 20px;
+  max-width: 360px;
+  min-height: 96px;
+  padding: 20px 24px;
   text-align: left;
-  background: #fff;
+  background: linear-gradient(135deg, #ffffff 0%, #f7f3e8 100%);
   border: 1.5px solid var(--hm-line);
-  border-left: 5px solid var(--hm-navy);
-  border-radius: 12px;
-  box-shadow: 0 8px 22px rgba(31, 42, 107, 0.12);
+  border-left: 6px solid var(--hm-navy);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(31, 42, 107, 0.14);
   font-family: inherit;
   cursor: pointer;
   transition:
-    transform 0.2s,
-    box-shadow 0.2s,
-    border-color 0.2s;
+    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.25s,
+    border-color 0.25s,
+    background 0.25s;
 }
 
 .home-action:hover {
@@ -226,19 +230,20 @@
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 54px;
-  height: 54px;
-  border-radius: 12px;
-  background: rgba(31, 42, 107, 0.08);
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(31, 42, 107, 0.1), rgba(0, 169, 79, 0.1));
   color: var(--hm-navy);
   transition:
-    background 0.2s,
-    color 0.2s;
+    background 0.25s,
+    color 0.25s,
+    transform 0.25s;
 }
 
 .home-action-icon svg {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .home-action:hover .home-action-icon,
@@ -256,9 +261,10 @@
 
 .home-action-title {
   font-family: "Libre Baskerville", Georgia, serif;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   font-weight: 700;
   color: var(--hm-navy);
+  letter-spacing: 0.3px;
 }
 
 .home-action-text {

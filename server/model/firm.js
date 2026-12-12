@@ -1,5 +1,16 @@
 import mongoose from "mongoose";
 
+const soilTestSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: ["Yes", "No"], default: "No" },
+    testDate: { type: String },
+    testedBy: { type: String },
+    testingFee: { type: Number },
+    otherMeasures: { type: String },
+  },
+  { _id: false }
+);
+
 const firmSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
@@ -15,6 +26,7 @@ const firmSchema = new mongoose.Schema(
     union: { type: String, required: true },
     upzilla: { type: String, required: true },
     district: { type: String, required: true },
+    nearbyFirmsDescription: { type: String },
     nearbyHazardous: { type: String, enum: ["Yes", "No"], required: true },
     fmpOrIcs: { type: String, enum: ["Yes", "No"], required: true },
     firmEstablishmentYear: { type: Number, required: true },
@@ -24,7 +36,24 @@ const firmSchema = new mongoose.Schema(
     productionType: { type: String, enum: ["One crop", "Two crops", "Three crops", "Four crops"], required: true },
     cropsProduced: { type: String, required: true },
     numberOfTreesOrGardens: { type: Number, required: true },
-    nearbyFirmsDescription: { type: String },
+    // Card 2: Soil Testing
+    soilNutrients: { type: soilTestSchema, default: () => ({}) },
+    phTest: { type: soilTestSchema, default: () => ({}) },
+    soilSalinity: { type: soilTestSchema, default: () => ({}) },
+    // Card 3: Plantation & Sowing
+    purchasedSeedQty: { type: String },
+    sellerName: { type: String },
+    sellerAddress: { type: String },
+    price: { type: Number },
+    varietyName: { type: String },
+    germinationRate: { type: String },
+    purityRate: { type: String },
+    healthyStatus: { type: String, enum: ["Yes", "No"] },
+    sowerName: { type: String },
+    sowingDate: { type: String },
+    sowingDistance: { type: String },
+    seedNeededPerDecimal: { type: String },
+    suggestorName: { type: String },
   },
   { timestamps: true }
 );

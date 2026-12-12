@@ -1,41 +1,66 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import api from "../api.js";
 import "./FirmHistory.css";
 
 const emptyBoundary = { east: "", west: "", north: "", south: "" };
+const emptySoil = { status: "No", testDate: "", testedBy: "", testingFee: "", otherMeasures: "" };
 
-export default function FirmHistory() {
-  const [form, setForm] = useState({
-    firmLineNumber: "",
-    firmMouza: "",
-    firmBoundary: { ...emptyBoundary },
-    union: "",
-    upzilla: "",
-    district: "",
-    nearbyFirmsDescription: "",
-    nearbyHazardous: "No",
-    fmpOrIcs: "No",
-    firmEstablishmentYear: "",
-    firmOwnership: "Self",
-    landAreaDecimals: "",
-    soilType: "Bele",
-    productionType: "One crop",
-    cropsProduced: "",
-    numberOfTreesOrGardens: "",
+const steps = [
+  "Firm History & Management",
+  "Soil Testing Info",
+  "Plantation & Sowing Equipment",
+];
+
+export default function FirmRecordWizard({ initialStep = 0, onUnlock }) {
+  const [step, setStep] = useState(initialStep);
+  useEffect(() => { setStep(initialStep); }, [initialStep]);
+const [loading, setLoading] = useState(false);
+const [message, setMessage] = useState("");
+const [uploadedUrl, setUploadedUrl] = useState("");
+
+  const [firm, setFirm] = useState({
+    firmLineNumber: "", firmMouza: "", firmBoundary: { ...emptyBoundary },
+    union: "", upzilla: "", district: "", nearbyFirmsDescription: "",
+    nearbyHazardous: "No", fmpOrIcs: "No", firmEstablishmentYear: "",
+    firmOwnership: "Self", landAreaDecimals: "", soilType: "Bele",
+    productionType: "One crop", cropsProduced: "", numberOfTreesOrGardens: "",
   });
   const [file, setFile] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
 
-  const handleChange = (e) => {
+  const [soil, setSoil] = useState({
+    soilNutrients: { ...emptySoil },
+    phTest: { ...emptySoil },
+    soilSalinity: { ...emptySoil },
+  });
+
+  const [plant, setPlant] = useState({
+    purchasedSeedQty: "", sellerName: "", sellerAddress: "", price: "",
+    varietyName: "", germinationRate: "", purityRate: "", healthyStatus: "Yes",
+    sowerName: "", sowingDate: "", sowingDistance: "", seedNeededPerDecimal: "",
+    suggestorName: "",
+  });
+
+  const handleFirmChange = (e) => {
     const { name, value } = e.target;
     if (name.startsWith("boundary_")) {
       const key = name.replace("boundary_", "");
-      setForm((f) => ({ ...f, firmBoundary: { ...f.firmBoundary, [key]: value } }));
+      setFirm((f) => ({ ...f, firmBoundary: { ...f.firmBoundary, [key]: value } }));
     } else {
-      setForm((f) => ({ ...f, [name]: value }));
+      setFirm((f) => ({ ...f, [name]: value }));
     }
   };
+
+  const handleSoilChange = (section, field, value) => {
+    setSoil((s) => ({ ...s, [section]: { ...s[section], [field]: value } }));
+  };
+
+  const handlePlantChange = (e) => {
+    const { name, value } = e.target;
+    setPlant((p) => ({ ...p, [name]: value }));
+  };
+
+  const next = () => { if (onUnlock) onUnlock(step); setStep((s) => Math.min(s + 1, steps.length - 1)); };
+  const prev = () => setStep((s) => Math.max(s - 1, 0));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -43,13 +68,19 @@ export default function FirmHistory() {
     setMessage("");
     try {
       const fd = new FormData();
-      Object.entries(form).forEach(([k, v]) => {
+      Object.entries(firm).forEach(([k, v]) => {
         if (k === "firmBoundary") fd.append(k, JSON.stringify(v));
         else fd.append(k, v);
       });
+      fd.append("soilNutrients", JSON.stringify(soil.soilNutrients));
+      fd.append("phTest", JSON.stringify(soil.phTest));
+      fd.append("soilSalinity", JSON.stringify(soil.soilSalinity));
+      Object.entries(plant).forEach(([k, v]) => fd.append(k, v));
       if (file) fd.append("firmLayout", file);
-      await api.post("/firms", fd, { headers: { "Content-Type": "multipart/form-data" } });
-      setMessage("Firm history saved successfully!");
+      const res = await api.post("/firms", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      if (res.data?.firmLayout) setUploadedUrl(res.data.firmLayout);
+      setMessage("All data submitted successfully!");
+      setStep(0);
     } catch (err) {
       setMessage(err.response?.data?.message || "Failed to save");
     } finally {
@@ -57,55 +88,124 @@ export default function FirmHistory() {
     }
   };
 
-  const field = (name, label, type = "text", required = true, opts = null) => (
+  const field = (name, label, value, onChange, type = "text", required = true, opts = null) => (
     <div className="fh-field">
       <label>{label}</label>
       {opts ? (
-        <select name={name} value={form[name]} onChange={handleChange} required={required}>
+        <select name={name} value={value} onChange={onChange} required={required}>
           {opts.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
       ) : (
-        <input name={name} type={type} value={form[name]} onChange={handleChange} required={required} />
+        <input name={name} type={type} value={value} onChange={onChange} required={required} />
+      )}
+    </div>
+  );
+
+  const soilSection = (key, title) => (
+    <div className="fh-fieldset" style={{ marginBottom: "1rem" }}>
+      <legend>{title}</legend>
+      <div className="fh-field">
+        <label>Status</label>
+        <select value={soil[key].status} onChange={(e) => handleSoilChange(key, "status", e.target.value)}>
+          <option value="Yes">Yes</option>
+          <option value="No">No</option>
+        </select>
+      </div>
+      {soil[key].status === "Yes" && (
+        <>
+          {field(`${key}_testDate`, "Test Date", soil[key].testDate, (e) => handleSoilChange(key, "testDate", e.target.value), "date")}
+          {field(`${key}_testedBy`, "Tested by Institute", soil[key].testedBy, (e) => handleSoilChange(key, "testedBy", e.target.value))}
+          {field(`${key}_testingFee`, "Testing Fee", soil[key].testingFee, (e) => handleSoilChange(key, "testingFee", e.target.value), "number")}
+          {field(`${key}_otherMeasures`, "Other risk prevention measures", soil[key].otherMeasures, (e) => handleSoilChange(key, "otherMeasures", e.target.value), "text", false)}
+        </>
       )}
     </div>
   );
 
   return (
     <div className="fh-page">
-      <h2>Firm History &amp; Management</h2>
-      <form onSubmit={handleSubmit} className="fh-form">
-        <div className="fh-field">
-          <label>Firm Layout (image/pdf)</label>
-          <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files[0])} />
-        </div>
-        {field("firmLineNumber", "Firm Line Number")}
-        {field("firmMouza", "Firm Mouza")}
-        <fieldset className="fh-fieldset">
-          <legend>Firm Boundary</legend>
-          <div className="fh-grid">
-            {["east", "west", "north", "south"].map((d) => (
-              <div className="fh-field" key={d}>
-                <label>{d.charAt(0).toUpperCase() + d.slice(1)}</label>
-                <input name={`boundary_${d}`} value={form.firmBoundary[d]} onChange={handleChange} />
-              </div>
-            ))}
-          </div>
-        </fieldset>
-        {field("union", "Union")}
-        {field("upzilla", "Upzilla")}
-        {field("district", "District")}
-        {field("nearbyFirmsDescription", "Nearby Firms Description", "text", false)}
-        {field("nearbyHazardous", "Hazardous installations nearby?", "text", true, ["Yes", "No"])}
-        {field("fmpOrIcs", "FMP or ICS available?", "text", true, ["Yes", "No"])}
-        {field("firmEstablishmentYear", "Firm Establishment Year", "number")}
-        {field("firmOwnership", "Firm Ownership", "text", true, ["Self", "Lease", "Contract"])}
-        {field("landAreaDecimals", "Land Area (Decimals)", "number")}
-        {field("soilType", "Soil Type", "text", true, ["Bele", "Do Ash", "Etel", "Bele Do Ash"])}
-        {field("productionType", "Types of Production", "text", true, ["One crop", "Two crops", "Three crops", "Four crops"])}
-        {field("cropsProduced", "What crop is being produced?")}
-        {field("numberOfTreesOrGardens", "Number of trees or gardens", "number")}
+      <h2>{steps[step]}</h2>
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+        {steps.map((s, i) => (
+          <span key={i} style={{ padding: "0.3rem 0.7rem", borderRadius: "12px", background: i === step ? "#1f2a6b" : "#e6dcc3", color: i === step ? "#fff" : "#1f2a6b", fontSize: "0.75rem", fontWeight: 600 }}>
+            {i + 1}. {s}
+          </span>
+        ))}
+      </div>
 
-        <button type="submit" disabled={loading}>{loading ? "Saving..." : "Save Firm History"}</button>
+      <form onSubmit={step === steps.length - 1 ? handleSubmit : (e) => { e.preventDefault(); next(); }} className="fh-form">
+        {step === 0 && (
+          <>
+<div className="fh-field">
+  <label>Firm Layout (image/pdf)</label>
+  <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files[0])} />
+  {file && <small style={{ color: "#008a40" }}>Selected: {file.name}</small>}
+  {uploadedUrl && (
+    <small style={{ color: "#1f2a6b" }}>
+      Uploaded: <a href={uploadedUrl} target="_blank" rel="noreferrer">View file</a>
+    </small>
+  )}
+</div>
+            {field("firmLineNumber", "Firm Line Number", firm.firmLineNumber, handleFirmChange)}
+            {field("firmMouza", "Firm Mouza", firm.firmMouza, handleFirmChange)}
+            <fieldset className="fh-fieldset">
+              <legend>Firm Boundary</legend>
+              <div className="fh-grid">
+                {["east", "west", "north", "south"].map((d) => (
+                  <div className="fh-field" key={d}>
+                    <label>{d.charAt(0).toUpperCase() + d.slice(1)}</label>
+                    <input name={`boundary_${d}`} value={firm.firmBoundary[d]} onChange={handleFirmChange} />
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+            {field("union", "Union", firm.union, handleFirmChange)}
+            {field("upzilla", "Upzilla", firm.upzilla, handleFirmChange)}
+            {field("district", "District", firm.district, handleFirmChange)}
+            {field("nearbyFirmsDescription", "Nearby Firms Description", firm.nearbyFirmsDescription, handleFirmChange, "text", false)}
+            {field("nearbyHazardous", "Hazardous installations nearby?", firm.nearbyHazardous, handleFirmChange, "text", true, ["Yes", "No"])}
+            {field("fmpOrIcs", "FMP or ICS available?", firm.fmpOrIcs, handleFirmChange, "text", true, ["Yes", "No"])}
+            {field("firmEstablishmentYear", "Firm Establishment Year", firm.firmEstablishmentYear, handleFirmChange, "number")}
+            {field("firmOwnership", "Firm Ownership", firm.firmOwnership, handleFirmChange, "text", true, ["Self", "Lease", "Contract"])}
+            {field("landAreaDecimals", "Land Area (Decimals)", firm.landAreaDecimals, handleFirmChange, "number")}
+            {field("soilType", "Soil Type", firm.soilType, handleFirmChange, "text", true, ["Bele", "Do Ash", "Etel", "Bele Do Ash"])}
+            {field("productionType", "Types of Production", firm.productionType, handleFirmChange, "text", true, ["One crop", "Two crops", "Three crops", "Four crops"])}
+            {field("cropsProduced", "What crop is being produced?", firm.cropsProduced, handleFirmChange)}
+            {field("numberOfTreesOrGardens", "Number of trees or gardens", firm.numberOfTreesOrGardens, handleFirmChange, "number")}
+          </>
+        )}
+
+        {step === 1 && (
+          <>
+            {soilSection("soilNutrients", "Soil Nutrients Test")}
+            {soilSection("phTest", "pH Test")}
+            {soilSection("soilSalinity", "Soil Salinity Test")}
+          </>
+        )}
+
+        {step === 2 && (
+          <>
+            {field("purchasedSeedQty", "Purchased seed/plants quantity", plant.purchasedSeedQty, handlePlantChange)}
+            {field("sellerName", "Seller's name", plant.sellerName, handlePlantChange)}
+            {field("sellerAddress", "Seller's address", plant.sellerAddress, handlePlantChange)}
+            {field("price", "Price", plant.price, handlePlantChange, "number")}
+            {field("varietyName", "Variety name", plant.varietyName, handlePlantChange)}
+            {field("germinationRate", "Germination rate", plant.germinationRate, handlePlantChange)}
+            {field("purityRate", "Purity rate", plant.purityRate, handlePlantChange)}
+            {field("healthyStatus", "Healthy status", plant.healthyStatus, handlePlantChange, "text", true, ["Yes", "No"])}
+            {field("sowerName", "Sower's name", plant.sowerName, handlePlantChange)}
+            {field("sowingDate", "Sowing date", plant.sowingDate, handlePlantChange, "date")}
+            {field("sowingDistance", "Sowing distance", plant.sowingDistance, handlePlantChange)}
+            {field("seedNeededPerDecimal", "Seed needed per decimal", plant.seedNeededPerDecimal, handlePlantChange)}
+            {field("suggestorName", "Suggestor's name", plant.suggestorName, handlePlantChange)}
+          </>
+        )}
+
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
+          {step > 0 && <button type="button" onClick={prev}>Back</button>}
+          {step < steps.length - 1 && <button type="submit">Next</button>}
+          {step === steps.length - 1 && <button type="submit" disabled={loading}>{loading ? "Submitting..." : "Submit All"}</button>}
+        </div>
         {message && <p className="fh-message">{message}</p>}
       </form>
     </div>
