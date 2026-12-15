@@ -4,18 +4,11 @@ import api from "../api.js";
 import "./Signup.css";
 
 const emptyAddress = { village: "", postOffice: "", upzilla: "", district: "" };
+const steps = ["Personal", "Contact & account", "Addresses"];
 
-function Field({
-  name,
-  label,
-  value,
-  onChange,
-  type = "text",
-  required = true,
-  toggle,
-}) {
+function Field({ name, label, value, onChange, type = "text", required = true, ...props }) {
   return (
-    <div className={`signup-field${toggle ? " has-toggle" : ""}`}>
+    <div className="signup-field">
       <input
         id={name}
         name={name}
@@ -24,21 +17,24 @@ function Field({
         onChange={onChange}
         placeholder=" "
         required={required}
+        {...props}
       />
       <label htmlFor={name}>
         {label}
         {required && <span className="req">*</span>}
       </label>
-      {toggle}
     </div>
   );
 }
 
 export default function Signup() {
   const navigate = useNavigate();
+  const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [sameAddress, setSameAddress] = useState(false);
+  const [success, setSuccess] = useState(false);
+  const [error, setError] = useState("");
   const [form, setForm] = useState({
     name: "",
     groupName: "",
@@ -48,6 +44,7 @@ export default function Signup() {
     email: "",
     website: "",
     password: "",
+    confirmPassword: "",
     permanentAddress: { ...emptyAddress },
     presentAddress: { ...emptyAddress },
   });
@@ -56,24 +53,22 @@ export default function Signup() {
     const { name, value } = e.target;
     if (name.startsWith("perm_")) {
       const key = name.replace("perm_", "");
-      setForm((f) => {
-        const permanentAddress = { ...f.permanentAddress, [key]: value };
+      setForm((current) => {
+        const permanentAddress = { ...current.permanentAddress, [key]: value };
         return {
-          ...f,
+          ...current,
           permanentAddress,
-          presentAddress: sameAddress
-            ? { ...permanentAddress }
-            : f.presentAddress,
+          presentAddress: sameAddress ? { ...permanentAddress } : current.presentAddress,
         };
       });
     } else if (name.startsWith("present_")) {
       const key = name.replace("present_", "");
-      setForm((f) => ({
-        ...f,
-        presentAddress: { ...f.presentAddress, [key]: value },
+      setForm((current) => ({
+        ...current,
+        presentAddress: { ...current.presentAddress, [key]: value },
       }));
     } else {
-      setForm((f) => ({ ...f, [name]: value }));
+      setForm((current) => ({ ...current, [name]: value }));
     }
   };
 
@@ -81,57 +76,73 @@ export default function Signup() {
     const checked = e.target.checked;
     setSameAddress(checked);
     if (checked) {
-      setForm((f) => ({ ...f, presentAddress: { ...f.permanentAddress } }));
+      setForm((current) => ({ ...current, presentAddress: { ...current.permanentAddress } }));
     }
   };
 
-  const handleSubmit = async (e) => {
+  const handleNext = (e) => {
     e.preventDefault();
+    const formElement = e.currentTarget;
+    if (!formElement.reportValidity()) return;
+    if (step === 1 && form.password !== form.confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setError("");
+    setStep((current) => Math.min(current + 1, 3));
+  };
+
+  const handleSubmit = async () => {
     setLoading(true);
+    setError("");
     try {
-      await api.post("/users", form);
-      alert("Registration successful! Please login.");
-      navigate("/login");
+      const payload = { ...form };
+      delete payload.confirmPassword;
+      await api.post("/users", payload);
+      setSuccess(true);
     } catch (err) {
-      alert(err.response?.data?.message || "Registration failed");
+      setError(err.response?.data?.message || "Registration failed. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
-  const addressFields = (prefix, data, disabled = false) => (
+  const passwordStrength = (() => {
+    const password = form.password;
+    let score = 0;
+    if (password.length >= 8) score += 1;
+    if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
+    if (/\d/.test(password)) score += 1;
+    if (/[^A-Za-z0-9]/.test(password)) score += 1;
+    return score;
+  })();
+  const phoneValid = /^01[3-9]\d{8}$/.test(form.mobile);
+
+  const addressFields = (prefix, address, disabled = false) => (
     <div className="signup-grid">
       {[
         ["village", "Village"],
-        ["postOffice", "Post Office"],
-        ["upzilla", "Upzilla"],
+        ["postOffice", "Post office"],
+        ["upzilla", "Upazila"],
         ["district", "District"],
       ].map(([key, label]) => (
-        <div
+        <Field
           key={key}
-          style={disabled ? { opacity: 0.6, pointerEvents: "none" } : undefined}
-        >
-          <Field
-            name={`${prefix}_${key}`}
-            label={label}
-            value={data[key]}
-            onChange={handleChange}
-          />
-        </div>
+          name={`${prefix}_${key}`}
+          label={label}
+          value={address[key]}
+          onChange={handleChange}
+          disabled={disabled}
+        />
       ))}
     </div>
   );
 
   return (
     <div className="signup-page">
-      <div className="signup-card">
-        {/* Header */}
+      <div className={`signup-card auth-card${success ? " signup-card--success" : ""}`}>
         <header className="signup-header">
-          <img
-            className="signup-logo"
-            src="/logos/c.png"
-            alt="Government of Bangladesh"
-          />
+          <img className="signup-logo" src="/logos/c.png" alt="Government of Bangladesh" />
           <div>
             <h1 className="signup-title">
               Program on Agricultural and Rural Transformation for Nutrition,
@@ -139,142 +150,167 @@ export default function Signup() {
             </h1>
             <div className="signup-partner">PARTNER</div>
           </div>
-          <img
-            className="signup-logo"
-            src="/logos/b.png"
-            alt="Department of Agricultural Extension"
-          />
+          <img className="signup-logo" src="/logos/b.png" alt="Department of Agricultural Extension" />
         </header>
 
-        <div className="signup-banner">Create Account</div>
-        <p className="signup-subtitle">
-          Developing Policy / Regulatory Framework, Strategic Action Plan,
-          Protocol etc. for GAP Certification
-        </p>
-
-        <form onSubmit={handleSubmit}>
-          {/* Personal info */}
-          <section className="signup-section">
-            <span className="signup-section-title">Personal Information</span>
-            <div className="signup-grid">
-              <Field
-                name="name"
-                label="Full Name"
-                value={form.name}
-                onChange={handleChange}
-              />
-              <Field
-                name="groupName"
-                label="Group Name"
-                value={form.groupName}
-                onChange={handleChange}
-              />
-              <Field
-                name="fatherName"
-                label="Father's Name"
-                value={form.fatherName}
-                onChange={handleChange}
-              />
-              <Field
-                name="motherName"
-                label="Mother's Name"
-                value={form.motherName}
-                onChange={handleChange}
-              />
-            </div>
+        {success ? (
+          <section className="signup-success" role="status">
+            <span className="signup-success-icon" aria-hidden="true">✓</span>
+            <h2>Account created</h2>
+            <p>Your registration is complete. Sign in to continue to the GAP Certification Portal.</p>
+            <button type="button" className="signup-btn" onClick={() => navigate("/login")}>Go to login</button>
           </section>
+        ) : (
+          <>
+            <h2 className="signup-banner">Create account</h2>
+            <p className="signup-subtitle">GAP Certification Portal</p>
 
-          {/* Contact & account */}
-          <section className="signup-section">
-            <span className="signup-section-title">Contact &amp; Account</span>
-            <div className="signup-grid">
-              <Field
-                name="mobile"
-                label="Mobile"
-                type="tel"
-                value={form.mobile}
-                onChange={handleChange}
-              />
-              <Field
-                name="email"
-                label="Email"
-                type="email"
-                value={form.email}
-                onChange={handleChange}
-              />
-              <Field
-                name="website"
-                label="Website (optional)"
-                value={form.website}
-                onChange={handleChange}
-                required={false}
-              />
-              <Field
-                name="password"
-                label="Password"
-                type={showPass ? "text" : "password"}
-                value={form.password}
-                onChange={handleChange}
-                toggle={
-                  <button
-                    type="button"
-                    className="signup-toggle"
-                    onClick={() => setShowPass((s) => !s)}
-                  >
-                    {showPass ? "Hide" : "Show"}
+            <nav className="signup-progress" aria-label="Registration progress">
+              {steps.map((label, index) => (
+                <div className={`signup-progress-step${index <= step ? " active" : ""}`} key={label}>
+                  <span>{index < step ? "✓" : index + 1}</span>
+                  <small>{label}</small>
+                </div>
+              ))}
+            </nav>
+
+            {step < 3 ? (
+              <form onSubmit={handleNext} noValidate={false}>
+                {step === 0 && (
+                  <section className="signup-section signup-step-panel">
+                    <span className="signup-section-title">Personal information</span>
+                    <div className="signup-grid">
+                      <Field name="name" label="Full name" autoComplete="name" value={form.name} onChange={handleChange} />
+                      <Field name="groupName" label="Group name" value={form.groupName} onChange={handleChange} />
+                      <Field name="fatherName" label="Father’s name" value={form.fatherName} onChange={handleChange} />
+                      <Field name="motherName" label="Mother’s name" value={form.motherName} onChange={handleChange} />
+                    </div>
+                  </section>
+                )}
+
+                {step === 1 && (
+                  <section className="signup-section signup-step-panel">
+                    <span className="signup-section-title">Contact &amp; account</span>
+                    <div className="signup-grid">
+                      <Field
+                        name="mobile"
+                        label="Bangladesh mobile number"
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel"
+                        pattern="01[3-9][0-9]{8}"
+                        title="Enter a Bangladesh mobile number, e.g. 01712345678"
+                        value={form.mobile}
+                        onChange={handleChange}
+                      />
+                      <Field
+                        name="email"
+                        label="Email"
+                        type="email"
+                        autoComplete="email"
+                        value={form.email}
+                        onChange={handleChange}
+                      />
+                      <Field name="website" label="Website (optional)" required={false} value={form.website} onChange={handleChange} />
+                      <div className="signup-password-wrap">
+                        <Field
+                          name="password"
+                          label="Password"
+                          type={showPass ? "text" : "password"}
+                          autoComplete="new-password"
+                          minLength={8}
+                          value={form.password}
+                          onChange={handleChange}
+                        />
+                        <button type="button" className="signup-toggle" onClick={() => setShowPass((shown) => !shown)}>
+                          {showPass ? "Hide" : "Show"}
+                        </button>
+                      </div>
+                      <Field
+                        name="confirmPassword"
+                        label="Confirm password"
+                        type={showPass ? "text" : "password"}
+                        autoComplete="new-password"
+                        minLength={8}
+                        value={form.confirmPassword}
+                        onChange={handleChange}
+                      />
+                    </div>
+                    <div className="password-meter" aria-label={`Password strength: ${passwordStrength} out of 4`}>
+                      <div className={`password-meter-fill strength-${passwordStrength}`} />
+                    </div>
+                    <p className="password-hint">
+                      {form.password.length === 0 ? "Use at least 8 characters; mix letters, numbers, and symbols." :
+                        passwordStrength < 2 ? "Weak password — add length and a mix of character types." :
+                          passwordStrength < 4 ? "Good start — adding a number and symbol makes it stronger." : "Strong password."}
+                    </p>
+                    {form.mobile && !phoneValid && <p className="field-hint field-hint--error">Use a Bangladesh mobile number such as 01712345678.</p>}
+                  </section>
+                )}
+
+                {step === 2 && (
+                  <>
+                    <div className="signup-address-row">
+                      <section className="signup-section signup-step-panel">
+                        <span className="signup-section-title">Permanent address</span>
+                        {addressFields("perm", form.permanentAddress)}
+                      </section>
+                      <section className="signup-section signup-step-panel">
+                        <span className="signup-section-title">Present address</span>
+                        {addressFields("present", form.presentAddress, sameAddress)}
+                      </section>
+                    </div>
+                    <label className="signup-check">
+                      <input type="checkbox" checked={sameAddress} onChange={handleSameAddress} />
+                      Present address is the same as permanent address
+                    </label>
+                  </>
+                )}
+
+                {error && <p className="auth-message auth-message--error" role="alert">{error}</p>}
+                <div className="signup-step-actions">
+                  {step > 0 && <button type="button" className="signup-back-btn" onClick={() => { setError(""); setStep((current) => current - 1); }}>Back</button>}
+                  <button type="submit" className="signup-btn">
+                    {step === 2 ? "Review details" : "Continue"}
                   </button>
-                }
-              />
-            </div>
-          </section>
+                </div>
+              </form>
+            ) : (
+              <section className="signup-review">
+                <h3>Review your details</h3>
+                <p>Check that everything is correct before creating your account.</p>
+                <dl>
+                  <div><dt>Name</dt><dd>{form.name}</dd></div>
+                  <div><dt>Group</dt><dd>{form.groupName}</dd></div>
+                  <div><dt>Mobile</dt><dd>{form.mobile}</dd></div>
+                  <div><dt>Email</dt><dd>{form.email}</dd></div>
+                  <div><dt>Permanent address</dt><dd>{Object.values(form.permanentAddress).filter(Boolean).join(", ")}</dd></div>
+                  <div><dt>Present address</dt><dd>{Object.values(form.presentAddress).filter(Boolean).join(", ")}</dd></div>
+                </dl>
+                {error && <p className="auth-message auth-message--error" role="alert">{error}</p>}
+                <div className="signup-step-actions">
+                  <button type="button" className="signup-back-btn" onClick={() => { setError(""); setStep(2); }}>Edit details</button>
+                  <button type="button" className="signup-btn" onClick={handleSubmit} disabled={loading}>
+                    {loading ? <><span className="auth-spinner" /> Creating account…</> : "Create account"}
+                  </button>
+                </div>
+              </section>
+            )}
 
-          {/* Addresses */}
-          <div className="signup-address-row">
-            <section className="signup-section">
-              <span className="signup-section-title">Permanent Address</span>
-              {addressFields("perm", form.permanentAddress)}
-            </section>
-            <section className="signup-section">
-              <span className="signup-section-title">Present Address</span>
-              {addressFields("present", form.presentAddress, sameAddress)}
-            </section>
-          </div>
+            <p className="signup-switch">
+              Already registered? <Link to="/login">Sign in</Link>
+            </p>
+          </>
+        )}
 
-          <label className="signup-check">
-            <input
-              type="checkbox"
-              checked={sameAddress}
-              onChange={handleSameAddress}
-            />
-            Present address is the same as permanent address
-          </label>
-
-          <button type="submit" className="signup-btn" disabled={loading}>
-            {loading ? "Registering..." : "Register"}
-          </button>
-
-          <p className="signup-switch">
-            Already have an account? <Link to="/login">Login here</Link>
-          </p>
-        </form>
-
-        {/* Footer */}
         <footer className="signup-footer">
           <div className="signup-footer-item">
             <img src="/logos/a.png" alt="ARMS" className="signup-footer-logo" />
-            <div className="signup-footer-text">
-              <strong>AR MALIK SEEDS PVT. LTD.</strong>
-            </div>
+            <div className="signup-footer-text"><strong>AR MALIK SEEDS PVT. LTD.</strong></div>
           </div>
           <div className="signup-footer-item">
-            <img
-              src="/logos/d.png"
-              alt="Matrix"
-              className="signup-footer-logo signup-footer-logo--matrix"
-            />
-            <div className="signup-footer-text">
-              <strong>MATRIX BUSINESS DEVELOPMENT LTD</strong>
-            </div>
+            <img src="/logos/d.png" alt="Matrix" className="signup-footer-logo signup-footer-logo--matrix" />
+            <div className="signup-footer-text"><strong>MATRIX BUSINESS DEVELOPMENT LTD</strong></div>
           </div>
         </footer>
       </div>

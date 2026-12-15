@@ -1,9 +1,34 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import api from "../api.js";
 import "./FirmHistory.css";
 
 const emptyBoundary = { east: "", west: "", north: "", south: "" };
 const emptySoil = { status: "No", testDate: "", testedBy: "", testingFee: "", otherMeasures: "" };
+const emptyFirm = {
+  firmLineNumber: "", firmMouza: "", firmBoundary: { ...emptyBoundary },
+  union: "", upzilla: "", district: "", nearbyFirmsDescription: "",
+  nearbyHazardous: "No", fmpOrIcs: "No", firmEstablishmentYear: "",
+  firmOwnership: "Self", landAreaDecimals: "", soilType: "Bele",
+  productionType: "One crop", cropsProduced: "", numberOfTreesOrGardens: "",
+};
+const firmFields = Object.keys(emptyFirm).filter((key) => key !== "firmBoundary");
+const plantFields = [
+  "purchasedSeedQty", "sellerName", "sellerAddress", "price", "varietyName",
+  "germinationRate", "purityRate", "healthyStatus", "sowerName", "sowingDate",
+  "sowingDistance", "seedNeededPerDecimal", "suggestorName",
+];
+const createFirmValues = (source = {}) => ({
+  ...Object.fromEntries(firmFields.map((key) => [key, source[key] ?? emptyFirm[key]])),
+  firmBoundary: { ...emptyBoundary, ...source.firmBoundary },
+});
+const createSoilValues = (source = {}) => ({
+  soilNutrients: { ...emptySoil, ...source.soilNutrients },
+  phTest: { ...emptySoil, ...source.phTest },
+  soilSalinity: { ...emptySoil, ...source.soilSalinity },
+});
+const createPlantValues = (source = {}) => Object.fromEntries(
+  plantFields.map((key) => [key, source[key] ?? (key === "healthyStatus" ? "Yes" : "")]),
+);
 
 const steps = [
   "Firm History & Management",
@@ -11,34 +36,15 @@ const steps = [
   "Plantation & Sowing Equipment",
 ];
 
-export default function FirmRecordWizard({ initialStep = 0, onUnlock }) {
+export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, onSaved }) {
   const [step, setStep] = useState(initialStep);
-  useEffect(() => { setStep(initialStep); }, [initialStep]);
-const [loading, setLoading] = useState(false);
-const [message, setMessage] = useState("");
-const [uploadedUrl, setUploadedUrl] = useState("");
-
-  const [firm, setFirm] = useState({
-    firmLineNumber: "", firmMouza: "", firmBoundary: { ...emptyBoundary },
-    union: "", upzilla: "", district: "", nearbyFirmsDescription: "",
-    nearbyHazardous: "No", fmpOrIcs: "No", firmEstablishmentYear: "",
-    firmOwnership: "Self", landAreaDecimals: "", soilType: "Bele",
-    productionType: "One crop", cropsProduced: "", numberOfTreesOrGardens: "",
-  });
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [uploadedUrl, setUploadedUrl] = useState(initialFirm?.firmLayout || "");
+  const [firm, setFirm] = useState(() => createFirmValues(initialFirm || {}));
   const [file, setFile] = useState(null);
-
-  const [soil, setSoil] = useState({
-    soilNutrients: { ...emptySoil },
-    phTest: { ...emptySoil },
-    soilSalinity: { ...emptySoil },
-  });
-
-  const [plant, setPlant] = useState({
-    purchasedSeedQty: "", sellerName: "", sellerAddress: "", price: "",
-    varietyName: "", germinationRate: "", purityRate: "", healthyStatus: "Yes",
-    sowerName: "", sowingDate: "", sowingDistance: "", seedNeededPerDecimal: "",
-    suggestorName: "",
-  });
+  const [soil, setSoil] = useState(() => createSoilValues(initialFirm || {}));
+  const [plant, setPlant] = useState(() => createPlantValues(initialFirm || {}));
 
   const handleFirmChange = (e) => {
     const { name, value } = e.target;
@@ -59,7 +65,7 @@ const [uploadedUrl, setUploadedUrl] = useState("");
     setPlant((p) => ({ ...p, [name]: value }));
   };
 
-  const next = () => { if (onUnlock) onUnlock(step); setStep((s) => Math.min(s + 1, steps.length - 1)); };
+  const next = () => setStep((s) => Math.min(s + 1, steps.length - 1));
   const prev = () => setStep((s) => Math.max(s - 1, 0));
 
   const handleSubmit = async (e) => {
@@ -77,10 +83,15 @@ const [uploadedUrl, setUploadedUrl] = useState("");
       fd.append("soilSalinity", JSON.stringify(soil.soilSalinity));
       Object.entries(plant).forEach(([k, v]) => fd.append(k, v));
       if (file) fd.append("firmLayout", file);
-      const res = await api.post("/firms", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      const res = initialFirm
+        ? await api.put(`/firms/${initialFirm._id}`, fd)
+        : await api.post("/firms", fd);
       if (res.data?.firmLayout) setUploadedUrl(res.data.firmLayout);
-      setMessage("All data submitted successfully!");
-      setStep(0);
+      if (onSaved) {
+        onSaved(res.data, Boolean(initialFirm));
+      } else {
+        setMessage(initialFirm ? "Firm record updated successfully." : "All data submitted successfully!");
+      }
     } catch (err) {
       setMessage(err.response?.data?.message || "Failed to save");
     } finally {
@@ -124,7 +135,7 @@ const [uploadedUrl, setUploadedUrl] = useState("");
 
   return (
     <div className="fh-page">
-      <h2>{steps[step]}</h2>
+      <h2>{initialFirm ? "Edit firm record" : "New firm record"}</h2>
       <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
         {steps.map((s, i) => (
           <span key={i} style={{ padding: "0.3rem 0.7rem", borderRadius: "12px", background: i === step ? "#1f2a6b" : "#e6dcc3", color: i === step ? "#fff" : "#1f2a6b", fontSize: "0.75rem", fontWeight: 600 }}>
@@ -204,7 +215,7 @@ const [uploadedUrl, setUploadedUrl] = useState("");
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
           {step > 0 && <button type="button" onClick={prev}>Back</button>}
           {step < steps.length - 1 && <button type="submit">Next</button>}
-          {step === steps.length - 1 && <button type="submit" disabled={loading}>{loading ? "Submitting..." : "Submit All"}</button>}
+          {step === steps.length - 1 && <button type="submit" disabled={loading}>{loading ? "Saving..." : initialFirm ? "Save changes" : "Submit All"}</button>}
         </div>
         {message && <p className="fh-message">{message}</p>}
       </form>

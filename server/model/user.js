@@ -19,9 +19,11 @@ const userSchema = new mongoose.Schema(
     permanentAddress: { type: addressSchema, required: true },
     presentAddress: { type: addressSchema, required: true },
     mobile: { type: String, required: true },
-    email: { type: String, required: true, unique: true },
-    password: { type: String, required: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    password: { type: String, required: true, select: false },
     website: { type: String },
+    resetPasswordToken: { type: String, select: false },
+    resetPasswordExpires: { type: Date, select: false },
   },
   { timestamps: true }
 );
