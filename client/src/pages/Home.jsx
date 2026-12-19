@@ -137,6 +137,7 @@ export default function Home() {
   const [editingFirm, setEditingFirm] = useState(null);
   const [firms, setFirms] = useState([]);
   const [pdfError, setPdfError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
   useEffect(() => {
     api
@@ -166,8 +167,17 @@ export default function Home() {
         ? current.map((firm) => firm._id === savedFirm._id ? savedFirm : firm)
         : [savedFirm, ...current],
     );
+    setSuccessMessage(
+      wasEditing ? "Firm record updated successfully." : "Firm record submitted successfully.",
+    );
     closeForm();
   };
+
+  useEffect(() => {
+    if (!successMessage) return undefined;
+    const timeoutId = window.setTimeout(() => setSuccessMessage(""), 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [successMessage]);
 
   const openFirmPdf = async (firmId) => {
     setPdfError("");
@@ -230,6 +240,18 @@ export default function Home() {
 
   return (
     <div className="home-page">
+      {successMessage && (
+        <div className="home-toast" role="status" aria-live="polite">
+          <span>{successMessage}</span>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage("")}
+            aria-label="Dismiss notification"
+          >
+            ×
+          </button>
+        </div>
+      )}
       <div className="home-card">
         <div className="home-stripe" />
 

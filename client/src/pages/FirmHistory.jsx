@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../api.js";
 import {
   cleanFormValue,
@@ -25,6 +25,7 @@ const plantFields = [
   "germinationRate", "purityRate", "healthyStatus", "sowerName", "sowingDate",
   "sowingDistance", "seedNeededPerDecimal", "suggestorName",
 ];
+const extraSectionKeys = ["soilMore", ...extraCards.map(({ key }) => key)];
 const createFirmValues = (source = {}) => ({
   ...Object.fromEntries(firmFields.map((key) => [key, source[key] ?? emptyFirm[key]])),
   firmBoundary: { ...emptyBoundary, ...source.firmBoundary },
@@ -37,6 +38,14 @@ const createSoilValues = (source = {}) => ({
 const createPlantValues = (source = {}) => Object.fromEntries(
   plantFields.map((key) => [key, source[key] ?? (key === "healthyStatus" ? "Yes" : "")]),
 );
+const createExtraValues = (firm = {}, draftExtra = {}) => {
+  const source = {};
+  extraSectionKeys.forEach((key) => {
+    if (draftExtra[key] !== undefined) source[key] = draftExtra[key];
+    else if (firm[key] !== undefined) source[key] = firm[key];
+  });
+  return mergeExtraWithDefaults(source);
+};
 
 const steps = [
   "Firm History & Management",
@@ -45,6 +54,118 @@ const steps = [
   ...extraCards.map((card) => card.title),
 ];
 const FIXED_STEPS = 3;
+const fieldSections = new Map([
+  ...firmFields.map((key) => [key, 0]),
+  ["firmBoundary", 0],
+  ["soilNutrients", 1],
+  ["phTest", 1],
+  ["soilSalinity", 1],
+  ["soilMore", 1],
+  ...plantFields.map((key) => [key, 2]),
+  ...extraCards.map((card, index) => [card.key, FIXED_STEPS + index]),
+]);
+
+const fieldLabel = (key) => {
+  const knownLabels = {
+    firmBoundary: "Firm Boundary",
+    soilNutrients: "Soil Nutrients Test",
+    phTest: "pH Test",
+    soilSalinity: "Soil Salinity Test",
+    soilMore: "Soil risk details",
+  };
+  return knownLabels[key]
+    || extraCards.find((card) => card.key === key)?.title
+    || key.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+};
+
+const findSubmitErrorStep = (data) => {
+  const errors = Array.isArray(data.fieldErrors) ? data.fieldErrors : [];
+  const fields = [data.field, ...errors.map((error) => error.field)].filter(Boolean);
+  for (const field of fields) {
+    const section = fieldSections.get(String(field).split(".")[0]);
+    if (section !== undefined) return section;
+  }
+
+  const cardKey = Array.isArray(data.cardKeys) ? data.cardKeys[0] : null;
+  if (cardKey) {
+    const section = fieldSections.get(cardKey);
+    if (section !== undefined) return section;
+  }
+
+  const message = String(data.message || "");
+  const matchingCard = extraCards.find((card) => message.includes(card.title));
+  if (matchingCard) return fieldSections.get(matchingCard.key);
+  const matchingStep = steps.findIndex((title) => message.includes(title));
+  if (matchingStep >= 0) return matchingStep;
+
+  const matchingField = [...fieldSections.keys()]
+    .sort((left, right) => right.length - left.length)
+    .find((key) => message.includes(key));
+  return matchingField ? fieldSections.get(matchingField) : null;
+};
+
+const getSubmitFeedback = (error) => {
+  const data = error.response?.data || {};
+  const message = String(data.message || "");
+  const status = error.response?.status;
+  const step = findSubmitErrorStep(data);
+  const sectionName = step === null ? "" : steps[step];
+  const cardLabel = step === null ? "" : `Card ${step + 1} (${sectionName})`;
+  const fieldError = Array.isArray(data.fieldErrors) ? data.fieldErrors[0] : null;
+  const field = data.field || fieldError?.field;
+  const rootField = field ? String(field).split(".")[0] : "";
+  const label = rootField ? fieldLabel(rootField) : sectionName;
+
+  if (status === 401) {
+    return { step: null, message: "Your session has expired. Sign in again before submitting." };
+  }
+  if (status === 413) {
+    return { step: null, message: "The selected file is too large. Choose a file smaller than 5 MB." };
+  }
+  if (/Complete every started table row/i.test(message) && sectionName) {
+    return {
+      step,
+      message: `A row in ${sectionName} is partly filled. Complete every cell in that row, or remove the row, then submit again.`,
+    };
+  }
+  if (/Complete at least one field in each required card/i.test(message) && sectionName) {
+    return { step, message: `Add at least one detail to ${sectionName}, then submit again.` };
+  }
+  if (/Invalid .* data|data must be an object/i.test(message) && step !== null) {
+    return {
+      step,
+      message: `The ${label} details could not be read. Review ${cardLabel} and enter those values again.`,
+    };
+  }
+  if (fieldError && step !== null) {
+    const isRequired = /required/i.test(fieldError.message || "");
+    return {
+      step,
+      message: isRequired
+        ? `Please fill in ${label} on ${cardLabel}.`
+        : `The value for ${label} on ${cardLabel} is invalid. Check its format or choose an available option.`,
+    };
+  }
+  if (status === 404) {
+    return { step: null, message: "This firm record could not be found. Return to the firm list and open it again." };
+  }
+  if (status >= 500) {
+    return {
+      step: null,
+      message: `The server could not save this record. Your draft is still saved in this browser. Please try again later.${data.requestId ? ` Reference: ${data.requestId}` : ""}`,
+    };
+  }
+  if (status === 400 && sectionName) {
+    return {
+      step,
+      message: `Some information in ${sectionName} is missing or invalid. Review ${cardLabel} and try again.`,
+    };
+  }
+  return {
+    step: null,
+    message: `We could not save the firm record. Your draft is still saved in this browser. Check your connection and try again.${data.requestId ? ` Reference: ${data.requestId}` : ""}`,
+  };
+};
 
 const mergeObject = (base, source) => ({
   ...base,
@@ -98,6 +219,7 @@ export default function FirmRecordWizard({
   const [step, setStep] = useState(initialStep);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const messageRef = useRef(null);
   const [uploadedUrl, setUploadedUrl] = useState(initialFirm?.firmLayout || "");
   const draftValues = storedDraft.value;
   const [draftWarning, setDraftWarning] = useState(storedDraft.warning);
@@ -112,7 +234,7 @@ export default function FirmRecordWizard({
     createPlantValues(mergeObject(initialFirm || {}, draftValues?.plant || {})),
   );
   const [extra, setExtra] = useState(() =>
-    mergeExtraWithDefaults(mergeObject(initialFirm || {}, draftValues?.extra || {})),
+    createExtraValues(initialFirm || {}, draftValues?.extra || {}),
   );
 
   useEffect(() => {
@@ -133,6 +255,10 @@ export default function FirmRecordWizard({
       console.error("Firm draft could not be saved:", error);
     }
   }, [draftKey, extra, firm, firmId, plant, soil, userId]);
+
+  useEffect(() => {
+    if (message) messageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [message]);
 
   const setExtraSection = (key, value) =>
     setExtra((current) => ({ ...current, [key]: value }));
@@ -189,8 +315,8 @@ export default function FirmRecordWizard({
       fd.append("phTest", JSON.stringify(soil.phTest));
       fd.append("soilSalinity", JSON.stringify(soil.soilSalinity));
       Object.entries(plant).forEach(([k, v]) => fd.append(k, v));
-      Object.entries(extra).forEach(([k, v]) =>
-        fd.append(k, JSON.stringify(cleanFormValue(v))),
+      extraSectionKeys.forEach((key) =>
+        fd.append(key, JSON.stringify(cleanFormValue(extra[key]))),
       );
       if (file) fd.append("firmLayout", file);
       const res = initialFirm
@@ -208,7 +334,9 @@ export default function FirmRecordWizard({
         setMessage(initialFirm ? "Firm record updated successfully." : "All data submitted successfully!");
       }
     } catch (err) {
-      setMessage(err.response?.data?.message || "Failed to save");
+      const feedback = getSubmitFeedback(err);
+      if (feedback.step !== null) setStep(feedback.step);
+      setMessage(feedback.message);
     } finally {
       setLoading(false);
     }
@@ -260,6 +388,17 @@ export default function FirmRecordWizard({
         </div>
       </div>
       {dynamicCard && <p className="fh-bn">{dynamicCard.bn}</p>}
+      {(message || draftWarning) && (
+        <p
+          ref={messageRef}
+          id="firm-submit-message"
+          className={`fh-message${message ? " fh-error" : ""}`}
+          role={message ? "alert" : "status"}
+          tabIndex={-1}
+        >
+          {message || draftWarning}
+        </p>
+      )}
 
       <form
         key={step}
@@ -369,11 +508,6 @@ export default function FirmRecordWizard({
           {step === steps.length - 1 && <button type="submit" disabled={loading}>{loading ? "Saving..." : initialFirm ? "Save changes" : "Submit All"}</button>}
           {onClose && <button type="button" onClick={onClose}>Cancel</button>}
         </div>
-        {(message || draftWarning) && (
-          <p className={`fh-message${message ? " fh-error" : ""}`} role={message ? "alert" : "status"}>
-            {message || draftWarning}
-          </p>
-        )}
       </form>
     </div>
   );

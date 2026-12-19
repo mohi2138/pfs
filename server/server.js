@@ -28,6 +28,100 @@ cloudinary.config({
 
 const app = express();
 app.use(cors());
+const logFirmRequestBodies = process.env.LOG_FIRM_REQUEST_BODIES === "true";
+const sensitiveRequestField = /(password|token|secret|authorization|email|mobile|phone|address|name|signature)/i;
+
+const sanitizeRequestBody = (value, key = "") => {
+  if (sensitiveRequestField.test(key)) return "[REDACTED]";
+  if (Array.isArray(value)) return value.map((item) => sanitizeRequestBody(item));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([childKey, childValue]) => [
+        childKey,
+        sanitizeRequestBody(childValue, childKey),
+      ]),
+    );
+  }
+  if (typeof value === "string" && value.length > 2000) {
+    return `${value.slice(0, 2000)}...[truncated]`;
+  }
+  return value;
+};
+
+const summarizeRequestValue = (value, key) => {
+  if (sensitiveRequestField.test(key)) {
+    return { type: typeof value, redacted: true };
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return {
+        type: "json-string",
+        valueType: parsed === null ? "null" : Array.isArray(parsed) ? "array" : typeof parsed,
+        ...(parsed && typeof parsed === "object"
+          ? { keys: Object.keys(parsed), ...(Array.isArray(parsed) ? { length: parsed.length } : {}) }
+          : {}),
+      };
+    } catch {
+      return { type: "string", length: value.length };
+    }
+  }
+  if (Array.isArray(value)) return { type: "array", length: value.length };
+  if (value && typeof value === "object") {
+    return { type: "object", keys: Object.keys(value) };
+  }
+  return { type: typeof value };
+};
+
+const summarizeRequestBody = (body = {}) =>
+  Object.fromEntries(
+    Object.entries(body).map(([key, value]) => [key, summarizeRequestValue(value, key)]),
+  );
+
+const logFirmRequestError = (req, error, statusCode) => {
+  const logEntry = {
+    event: "firm_request_error",
+    requestId: req.requestId,
+    method: req.method,
+    path: req.path,
+    statusCode,
+    message: error.message,
+    bodyFields: summarizeRequestBody(req.body),
+  };
+  if (logFirmRequestBodies) logEntry.body = sanitizeRequestBody(req.body);
+  console.error(JSON.stringify(logEntry));
+};
+
+app.use((req, res, next) => {
+  if (
+    !["POST", "PUT", "DELETE"].includes(req.method) ||
+    !/^\/firms(?:\/[^/]+)?\/?$/.test(req.path)
+  ) {
+    return next();
+  }
+
+  req.requestId = crypto.randomUUID();
+  res.setHeader("X-Request-Id", req.requestId);
+  const startedAt = Date.now();
+  res.on("finish", () => {
+    const logEntry = {
+      event: "firm_request",
+      requestId: req.requestId,
+      method: req.method,
+      path: req.path,
+      statusCode: res.statusCode,
+      durationMs: Date.now() - startedAt,
+      contentType: req.get("content-type"),
+      bodyFields: summarizeRequestBody(req.body),
+      ...(req.file
+        ? { file: { fieldName: req.file.fieldname, mimetype: req.file.mimetype, size: req.file.size } }
+        : {}),
+    };
+    if (logFirmRequestBodies) logEntry.body = sanitizeRequestBody(req.body);
+    console.info(JSON.stringify(logEntry));
+  });
+  next();
+});
 app.use(express.json());
 
 const requireAuth = (req, res, next) => {
@@ -306,6 +400,7 @@ const parseFirmBody = (body, existingFirm = null) => {
       } catch {
         const error = new Error(`Invalid ${key} data`);
         error.statusCode = 400;
+        error.field = key;
         throw error;
       }
     }
@@ -315,26 +410,29 @@ const parseFirmBody = (body, existingFirm = null) => {
     ) {
       const error = new Error(`${key} data must be an object`);
       error.statusCode = 400;
+      error.field = key;
       throw error;
     }
   });
   const validationData = existingFirm
     ? { ...existingFirm.toObject(), ...data }
     : data;
-  const missingCards = requiredFirmCards
-    .filter(([key]) => !hasFirmCardContent(validationData[key]))
-    .map(([, title]) => title);
-  const incompleteRows = requiredFirmCards
-    .filter(([key]) => hasFirmCardContent(validationData[key]) && !hasCompleteFirmRows(validationData[key]))
-    .map(([, title]) => title);
+  const missingCardEntries = requiredFirmCards
+    .filter(([key]) => !hasFirmCardContent(validationData[key]));
+  const incompleteRowEntries = requiredFirmCards
+    .filter(([key]) => hasFirmCardContent(validationData[key]) && !hasCompleteFirmRows(validationData[key]));
+  const missingCards = missingCardEntries.map(([, title]) => title);
+  const incompleteRows = incompleteRowEntries.map(([, title]) => title);
   if (incompleteRows.length) {
     const error = new Error(`Complete every started table row. Review: ${incompleteRows.join(", ")}`);
     error.statusCode = 400;
+    error.cardKeys = incompleteRowEntries.map(([key]) => key);
     throw error;
   }
   if (missingCards.length) {
     const error = new Error(`Complete at least one field in each required card. Missing: ${missingCards.join(", ")}`);
     error.statusCode = 400;
+    error.cardKeys = missingCardEntries.map(([key]) => key);
     throw error;
   }
   delete data.user;
@@ -343,6 +441,21 @@ const parseFirmBody = (body, existingFirm = null) => {
   delete data.updatedAt;
   delete data.__v;
   return data;
+};
+
+const firmErrorResponse = (error, requestId) => {
+  const fieldErrors = error.name === "ValidationError"
+    ? Object.values(error.errors || {}).map(({ path, message }) => ({ field: path, message }))
+    : error.name === "CastError" && error.path
+      ? [{ field: error.path, message: error.message }]
+      : [];
+  return {
+    message: error.message,
+    ...(error.field ? { field: error.field } : {}),
+    ...(error.cardKeys ? { cardKeys: error.cardKeys } : {}),
+    ...(fieldErrors.length ? { fieldErrors } : {}),
+    requestId,
+  };
 };
 
 app.post("/firms", requireAuth, upload.single("firmLayout"), async (req, res) => {
@@ -356,7 +469,8 @@ app.post("/firms", requireAuth, upload.single("firmLayout"), async (req, res) =>
     res.status(201).json(firm);
   } catch (error) {
     const status = error.statusCode || (error.name === "ValidationError" ? 400 : 500);
-    res.status(status).json({ message: error.message });
+    logFirmRequestError(req, error, status);
+    res.status(status).json(firmErrorResponse(error, req.requestId));
   }
 });
 
@@ -398,7 +512,8 @@ app.put("/firms/:id", requireAuth, upload.single("firmLayout"), async (req, res)
     res.json(firm);
   } catch (error) {
     const status = error.statusCode || (["ValidationError", "CastError"].includes(error.name) ? 400 : 500);
-    res.status(status).json({ message: error.message });
+    logFirmRequestError(req, error, status);
+    res.status(status).json(firmErrorResponse(error, req.requestId));
   }
 });
 
