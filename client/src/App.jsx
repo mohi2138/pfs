@@ -1,14 +1,22 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import Signup from "./pages/Signup.jsx";
 import Login from "./pages/Login.jsx";
 import Home from "./pages/Home.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
 
+// "/" normally goes to signup, but a password-reset email link arrives as /?resetToken=...
+function RootRedirect() {
+  const resetToken = new URLSearchParams(useLocation().search).get("resetToken");
+  return resetToken
+    ? <Navigate to={`/reset-password/${encodeURIComponent(resetToken)}`} replace />
+    : <Navigate to="/signup" replace />;
+}
+
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/signup" />} />
+      <Route path="/" element={<RootRedirect />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password/:token" element={<ResetPassword />} />

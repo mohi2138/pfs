@@ -1,225 +1,192 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useState, useEffect } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import api, { getAuthToken } from "../api.js";
 import FirmHistory from "./FirmHistory.jsx";
 import "./Home.css";
 
-const informationSections = [
+const FirmIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 21h18" />
+    <path d="M5 21V8l7-5 7 5v13" />
+    <path d="M9 21v-6h6v6" />
+  </svg>
+);
+
+const SoilIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M12 2v6" />
+    <path d="M8 8h8" />
+    <path d="M6 12h12" />
+    <path d="M4 16h16" />
+    <path d="M2 20h20" />
+  </svg>
+);
+
+const PlantIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M12 22V12" />
+    <path d="M12 12C12 7 7 4 4 6" />
+    <path d="M12 12C12 7 17 4 20 6" />
+    <path d="M12 16c0-3-3-5-5-4" />
+    <path d="M12 16c0-3 3-5 5-4" />
+  </svg>
+);
+
+const ChevronIcon = ({ open }) => (
+  <svg
+    className={`home-chevron${open ? " open" : ""}`}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
+const NumIcon = ({ n }) => (
+  <span style={{ fontWeight: 700, fontSize: "1.05rem", lineHeight: 1 }}>
+    {n}
+  </span>
+);
+
+const extraTitles = [
+  ["GMO Products", "GMO crop information"],
+  ["Fertilizer", "Chemical and organic fertilizer records"],
+  ["Irrigation / Water", "Water source, testing and irrigation records"],
+  ["Agrochemicals", "Pesticide use, PHI, PPE and pest records"],
+  ["Intercultural Operations", "Weeding, mulching, traps and others"],
+  ["Harvest & Post-harvest", "Harvest containers and handling hygiene"],
+  ["Worker Health Care", "Hygiene, toilets, water and health checks"],
+  ["Traceability", "Site identification and supply records"],
+  ["Training", "Producer / farmer training records"],
+  ["Other Farm Info", "Worker numbers and sales places"],
+  ["Harvest Management", "Yield, transport and sales records"],
+  ["Other Risks", "Risk identification and management plan"],
+  ["Previous 2 Years", "Past two years' production information"],
+  ["Input Stock", "Input purchase and stock register"],
+  ["Farm Inspection", "Inspection records"],
+  ["Other Information", "Any other applicable information"],
+];
+
+const cardDefs = [
   {
     title: "Firm History",
-    description: "Firm profile, location, ownership, and management details.",
+    text: "View and manage firm details and records",
+    icon: <FirmIcon />,
     step: 0,
-    icon: "firm",
-    fields: ["firmLineNumber", "firmMouza", "union", "upzilla", "district", "firmOwnership"],
   },
   {
     title: "Soil Info",
-    description: "Soil nutrients, pH, salinity tests, and related measures.",
+    text: "Soil testing and nutrient information",
+    icon: <SoilIcon />,
     step: 1,
-    icon: "soil",
-    fields: ["soilNutrients.status", "phTest.status", "soilSalinity.status"],
   },
   {
     title: "Plantation Info",
-    description: "Seed source, quality, planting, and sowing information.",
+    text: "Plantation and sowing equipment data",
+    icon: <PlantIcon />,
     step: 2,
-    icon: "plant",
-    fields: ["purchasedSeedQty", "sellerName", "varietyName", "sowingDate"],
   },
+  ...extraTitles.map(([title, text], i) => ({
+    title,
+    text,
+    icon: <NumIcon n={i + 4} />,
+    step: i + 3,
+  })),
 ];
 
-const getValue = (object, path) => path.split(".").reduce((value, key) => value?.[key], object);
-const hasValue = (value) => value !== undefined && value !== null && value !== "";
-
-const recordDetailSections = [
-  {
-    title: "Firm History",
-    fields: [
-      ["Firm line number", "firmLineNumber"],
-      ["Firm Mouza", "firmMouza"],
-      ["Union", "union"],
-      ["Upazila", "upzilla"],
-      ["District", "district"],
-      ["Boundary — East", "firmBoundary.east"],
-      ["Boundary — West", "firmBoundary.west"],
-      ["Boundary — North", "firmBoundary.north"],
-      ["Boundary — South", "firmBoundary.south"],
-      ["Nearby firms", "nearbyFirmsDescription"],
-      ["Hazardous installations nearby", "nearbyHazardous"],
-      ["FMP / ICS available", "fmpOrIcs"],
-      ["Establishment year", "firmEstablishmentYear"],
-      ["Ownership", "firmOwnership"],
-      ["Land area (decimals)", "landAreaDecimals"],
-      ["Soil type", "soilType"],
-      ["Production type", "productionType"],
-      ["Crops produced", "cropsProduced"],
-      ["Number of trees / gardens", "numberOfTreesOrGardens"],
-      ["Firm layout", "firmLayout"],
-    ],
-  },
-  {
-    title: "Soil Info",
-    fields: [
-      ["Nutrient test status", "soilNutrients.status"],
-      ["Nutrient test date", "soilNutrients.testDate"],
-      ["Tested by", "soilNutrients.testedBy"],
-      ["Testing fee", "soilNutrients.testingFee"],
-      ["Other measures", "soilNutrients.otherMeasures"],
-      ["pH test status", "phTest.status"],
-      ["pH test date", "phTest.testDate"],
-      ["Tested by", "phTest.testedBy"],
-      ["Testing fee", "phTest.testingFee"],
-      ["Other measures", "phTest.otherMeasures"],
-      ["Salinity test status", "soilSalinity.status"],
-      ["Salinity test date", "soilSalinity.testDate"],
-      ["Tested by", "soilSalinity.testedBy"],
-      ["Testing fee", "soilSalinity.testingFee"],
-      ["Other measures", "soilSalinity.otherMeasures"],
-    ],
-  },
-  {
-    title: "Plantation Info",
-    fields: [
-      ["Purchased seed / plants quantity", "purchasedSeedQty"],
-      ["Seller name", "sellerName"],
-      ["Seller address", "sellerAddress"],
-      ["Price", "price"],
-      ["Variety name", "varietyName"],
-      ["Germination rate", "germinationRate"],
-      ["Purity rate", "purityRate"],
-      ["Healthy status", "healthyStatus"],
-      ["Sower name", "sowerName"],
-      ["Sowing date", "sowingDate"],
-      ["Sowing distance", "sowingDistance"],
-      ["Seed needed per decimal", "seedNeededPerDecimal"],
-      ["Suggestor name", "suggestorName"],
-    ],
-  },
-];
-
-function sectionStatus(section, firm) {
-  if (!firm) return "not-started";
-  const values = section.fields.map((field) => getValue(firm, field));
-  if (!values.some(hasValue)) return "not-started";
-  return values.every(hasValue) ? "done" : "in-progress";
-}
-
-function SectionIcon({ name }) {
-  const shared = {
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.8,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    "aria-hidden": true,
-  };
-  if (name === "firm") {
-    return <svg {...shared}><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6" /></svg>;
-  }
-  if (name === "soil") {
-    return <svg {...shared}><path d="M12 2v6M8 8h8M6 12h12M4 16h16M2 20h20" /></svg>;
-  }
-  return <svg {...shared}><path d="M12 22V12M12 12C12 7 7 4 4 6M12 12c0-5 5-8 8-6M12 16c0-3-3-5-5-4m5 4c0-3 3-5 5-4" /></svg>;
-}
-
-function displayRecordValue(value) {
-  if (!hasValue(value)) return "Not provided";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  return String(value);
-}
-
-function readStoredUser() {
-  const serialized = localStorage.getItem("authUser") || sessionStorage.getItem("authUser");
-  if (!serialized) return null;
+const savedUserEmail = () => {
   try {
-    return JSON.parse(serialized);
+    const savedUser = JSON.parse(
+      localStorage.getItem("authUser") || sessionStorage.getItem("authUser") || "null",
+    );
+    return savedUser?.email || "";
   } catch {
-    return null;
+    return "";
   }
-}
+};
 
 export default function Home() {
-  const token = getAuthToken();
+  const token = getAuthToken() || "";
   const navigate = useNavigate();
+  const [activeStep, setActiveStep] = useState(null);
+  const [editingFirm, setEditingFirm] = useState(null);
   const [firms, setFirms] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [query, setQuery] = useState("");
-  const [wizard, setWizard] = useState(null);
-  const [detailTarget, setDetailTarget] = useState(null);
-  const [detailSection, setDetailSection] = useState(0);
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
-  const [toast, setToast] = useState("");
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const user = readStoredUser();
+  const [pdfError, setPdfError] = useState("");
 
-  const loadFirms = useCallback(async () => {
-    try {
-      const response = await api.get("/firms");
-      setFirms(response.data);
-      setLoadError("");
-    } catch (error) {
-      setLoadError(error.response?.data?.message || "Could not load your firm records.");
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    api
+      .get("/firms")
+      .then((r) => setFirms(r.data))
+      .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api.get("/firms", { signal: controller.signal })
-      .then((response) => {
-        setFirms(response.data);
-        setLoadError("");
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          setLoadError(error.response?.data?.message || "Could not load your firm records.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, []);
+  const openCard = (step) => {
+    setEditingFirm(null);
+    setActiveStep(step);
+  };
 
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = window.setTimeout(() => setToast(""), 3800);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+  const openFirmForEdit = (firm) => {
+    setEditingFirm(firm);
+    setActiveStep(0);
+  };
 
-  useEffect(() => {
-    if (!wizard) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById("firm-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [wizard]);
+  const closeForm = () => {
+    setActiveStep(null);
+    setEditingFirm(null);
+  };
 
-  useEffect(() => {
-    if (!detailTarget) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") setDetailTarget(null);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [detailTarget]);
-
-  const latestFirm = firms[0];
-  const completedSections = informationSections.filter((section) => sectionStatus(section, latestFirm) === "done").length;
-  const filteredFirms = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return firms;
-    return firms.filter((firm) =>
-      [firm.firmLineNumber, firm.firmMouza, firm.union, firm.upzilla, firm.district]
-        .some((value) => String(value || "").toLowerCase().includes(normalized)),
+  const handleFirmSaved = (savedFirm, wasEditing) => {
+    setFirms((current) =>
+      wasEditing
+        ? current.map((firm) => firm._id === savedFirm._id ? savedFirm : firm)
+        : [savedFirm, ...current],
     );
-  }, [firms, query]);
+    closeForm();
+  };
 
-  if (!token) return <Navigate to="/login" replace />;
+  const openFirmPdf = async (firmId) => {
+    setPdfError("");
+    const pdfWindow = window.open("about:blank", "_blank");
+    if (!pdfWindow) {
+      setPdfError("Allow pop-ups to open the firm PDF.");
+      return;
+    }
+    pdfWindow.opener = null;
+    try {
+      const response = await api.get(`/firms/${firmId}/pdf`, { responseType: "blob" });
+      const pdfUrl = URL.createObjectURL(response.data);
+      pdfWindow.location.href = pdfUrl;
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
+    } catch {
+      pdfWindow.close();
+      setPdfError("Unable to load the firm PDF. Please try again.");
+    }
+  };
 
   const handleLogout = () => {
     localStorage.removeItem("token");
@@ -229,63 +196,37 @@ export default function Home() {
     navigate("/login");
   };
 
-  const openNewRecord = (card) => {
-    setWizard((current) =>
-      current && !current.firm && current.step === card.step
-        ? null
-        : { step: card.step, firm: null, title: card.title },
-    );
-  };
-
-  const handleSave = (firm, editing) => {
-    setWizard(null);
-    setToast(editing ? "Firm record updated." : "Firm record saved.");
-    loadFirms();
-  };
-
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
+  // decode email from token (best-effort)
+  let userEmail = savedUserEmail();
+  let userId = token ? token.split(".")[1] || token : "anonymous";
+  if (token) {
     try {
-      await api.delete(`/firms/${deleteTarget._id}`);
-      setFirms((current) => current.filter((firm) => firm._id !== deleteTarget._id));
-      setToast("Firm record deleted.");
-      setDeleteTarget(null);
-    } catch (error) {
-      setToast(error.response?.data?.message || "Could not delete the firm record.");
-    } finally {
-      setDeleting(false);
+      const encodedPayload = token.split(".")[1] || "";
+      const base64Payload = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
+      const paddedPayload = base64Payload.padEnd(Math.ceil(base64Payload.length / 4) * 4, "=");
+      const payload = JSON.parse(atob(paddedPayload));
+      userEmail = payload.email || userEmail;
+      userId = payload.id || encodedPayload || userId;
+    } catch {
+      userId = token;
     }
-  };
+  }
 
-  const openPdf = async (firm, download = false) => {
-    const popup = download ? null : window.open("about:blank", "_blank");
-    try {
-      const response = await api.get(`/firms/${firm._id}/pdf`, { responseType: "blob" });
-      const url = URL.createObjectURL(response.data);
-      if (popup) {
-        popup.location.href = url;
-      } else {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `firm-${firm.firmLineNumber || firm._id}.pdf`;
-        link.click();
+  useEffect(() => {
+    if (activeStep === null) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setActiveStep(null);
+        setEditingFirm(null);
       }
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (error) {
-      popup?.close();
-      setToast(error.response?.data?.message || "Could not open the firm PDF.");
-    }
-  };
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [activeStep]);
 
-  const openEdit = (firm) => {
-    setWizard({ step: 0, firm, title: "Edit firm record" });
-  };
-
-  const openDetails = (firm) => {
-    setDetailTarget(firm);
-    setDetailSection(0);
-  };
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     <div className="home-page">
@@ -293,265 +234,226 @@ export default function Home() {
         <div className="home-stripe" />
 
         <header className="home-header">
-          <img className="home-logo" src="/logos/c.png" alt="Government of Bangladesh" />
+          <img
+            className="home-logo"
+            src="/logos/c.png"
+            alt="Government of Bangladesh"
+          />
           <div>
-            <h1 className="home-title">Program on Agricultural and Rural Transformation for Nutrition, Entrepreneurship, and Resilience in Bangladesh</h1>
+            <h1 className="home-title">
+              Program on Agricultural and Rural Transformation for Nutrition,
+              Entrepreneurship, and Resilience in Bangladesh
+            </h1>
             <div className="home-partner">PARTNER</div>
           </div>
-          <img className="home-logo" src="/logos/b.png" alt="Department of Agricultural Extension" />
+          <img
+            className="home-logo"
+            src="/logos/b.png"
+            alt="Department of Agricultural Extension"
+          />
         </header>
 
-        <div className="home-account-bar">
-          <div className="home-user-menu">
-            <button
-              type="button"
-              className="home-user"
-              aria-haspopup="menu"
-              aria-expanded={userMenuOpen}
-              onClick={() => setUserMenuOpen((open) => !open)}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            alignItems: "center",
+            gap: "10px",
+            marginTop: "12px",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "6px 12px",
+              background: "#f7f3e8",
+              borderRadius: "20px",
+              fontSize: "0.85rem",
+              color: "#1f2a6b",
+              fontWeight: 600,
+            }}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
             >
-            <span className="home-user-avatar" aria-hidden="true">{(user?.name || user?.email || "U").slice(0, 1).toUpperCase()}</span>
-            <span>{user?.name || user?.email || "Portal user"}</span>
-              <span className="home-user-chevron" aria-hidden="true">⌄</span>
-            </button>
-            {userMenuOpen && (
-              <div className="home-user-menu-panel" role="menu">
-                <button type="button" role="menuitem" onClick={handleLogout}>Logout</button>
-              </div>
-            )}
-          </div>
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
+            </svg>
+            {userEmail || "User"}
+          </span>
+          <button
+            onClick={handleLogout}
+            style={{
+              padding: "6px 14px",
+              background: "#d62828",
+              color: "#fff",
+              border: "none",
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontWeight: 600,
+              fontSize: "0.85rem",
+            }}
+          >
+            Logout
+          </button>
         </div>
 
         <section className="home-hero">
           <span className="home-hero-tag">GAP Certification Portal</span>
-          <h2 className="home-hero-title">Welcome{user?.name ? `, ${user.name.split(" ")[0]}` : ""}</h2>
-          <p className="home-hero-text">Manage firm details, soil testing, and plantation records in one place.</p>
+          <h2 className="home-hero-title">Welcome</h2>
+          <p className="home-hero-text">
+            Developing Policy / Regulatory Framework, Strategic Action Plan,
+            Protocol etc. for GAP Certification
+          </p>
         </section>
 
-        {toast && <div className="home-toast" role="status">{toast}<button type="button" onClick={() => setToast("")} aria-label="Dismiss message">×</button></div>}
+        <div className="home-actions">
+          {cardDefs.map((c) => (
+            <button
+              key={c.step}
+              type="button"
+              className={`home-action${activeStep === c.step ? " active" : ""}`}
+              onClick={() => openCard(c.step)}
+              aria-haspopup="dialog"
+            >
+              <span className="home-action-icon">{c.icon}</span>
+              <span className="home-action-body">
+                <span className="home-action-title">{c.title}</span>
+                <span className="home-action-text">{c.text}</span>
+              </span>
+              <ChevronIcon open={activeStep === c.step} />
+            </button>
+          ))}
+        </div>
 
-        <section className="home-summary" aria-label="Firm record summary">
-          <article className="summary-tile">
-            <span className="summary-label">Firm records</span>
-            <strong>{loading ? "—" : firms.length}</strong>
-            <small>Saved to your account</small>
-          </article>
-          <article className="summary-tile">
-            <span className="summary-label">Latest submission</span>
-            <strong className="summary-date">{latestFirm ? new Date(latestFirm.createdAt).toLocaleDateString() : "—"}</strong>
-            <small>{latestFirm ? "Most recently entered firm" : "No submissions yet"}</small>
-          </article>
-          <article className="summary-tile">
-            <span className="summary-label">Information sections</span>
-            <strong>{latestFirm ? `${completedSections} / ${informationSections.length}` : "3"}</strong>
-            <small>Firm history, soil, and plantation</small>
-          </article>
-        </section>
-
-        <section className="home-data-section">
-          <div className="home-section-heading">
-            <div>
-              <span className="home-section-eyebrow">Your workspace</span>
-              <h2>Information sections</h2>
-            </div>
-            <p>Open a section to enter or continue a firm record. Status uses your latest submission.</p>
-          </div>
-          <div className="home-actions">
-            {informationSections.map((section) => {
-              const status = sectionStatus(section, latestFirm);
-              const active = wizard && !wizard.firm && wizard.step === section.step;
-              return (
-                <button
-                  type="button"
-                  className={`home-action${active ? " active" : ""}`}
-                  key={section.title}
-                  onClick={() => openNewRecord(section)}
-                  aria-expanded={Boolean(active)}
-                >
-                  <span className="home-action-icon"><SectionIcon name={section.icon} /></span>
-                  <span className="home-action-body">
-                    <span className="home-action-title">{section.title}</span>
-                    <span className="home-action-text">{section.description}</span>
-                    <span className={`section-status section-status--${status}`}>
-                      {status === "done" ? "Complete" : status === "in-progress" ? "In progress" : "Not started"}
-                    </span>
-                  </span>
-                  <svg className={`home-chevron${active ? " open" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {wizard && (
-          <section className="home-content home-editor" id="firm-editor">
-            <div className="home-editor-heading">
-              <div>
-                <span className="home-content-title">{wizard.title}</span>
-                {wizard.firm && <small>Editing firm {wizard.firm.firmLineNumber}</small>}
-              </div>
-              <button type="button" className="home-editor-close" onClick={() => setWizard(null)} aria-label="Close firm editor">×</button>
-            </div>
-            <FirmHistory
-              key={wizard.firm?._id || `new-${wizard.step}`}
-              initialStep={wizard.step}
-              initialFirm={wizard.firm}
-              onSaved={handleSave}
-            />
-          </section>
-        )}
-
-        <section className="home-records">
-          <div className="home-section-heading">
-            <div>
-              <span className="home-section-eyebrow">Your submissions</span>
-              <h2>Saved firm records</h2>
-            </div>
-            <label className="home-search">
-              <span className="sr-only">Search firm records</span>
-              <input
-                type="search"
-                placeholder="Search firms…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-          </div>
-
-          {loadError && <p className="home-record-error" role="alert">{loadError}<button type="button" onClick={loadFirms}>Retry</button></p>}
-          {loading ? (
-            <div className="home-skeletons" aria-label="Loading firm records">
-              <span /><span /><span />
-            </div>
-          ) : firms.length === 0 ? (
-            <div className="home-empty-state">
-              <strong>No firm records yet</strong>
-              <p>Choose an information section above to start your first firm record.</p>
-            </div>
-          ) : filteredFirms.length === 0 ? (
-            <div className="home-empty-state"><strong>No matches</strong><p>Try a different firm name, line number, or location.</p></div>
-          ) : (
-            <div className="home-table-wrap">
-              <table className="home-record-table">
+        {firms.length > 0 && (
+          <section className="home-content" style={{ marginTop: "24px" }}>
+            <span className="home-content-title">Submitted Firm Records</span>
+            {pdfError && <p role="alert" className="home-pdf-error">{pdfError}</p>}
+            <div style={{ overflowX: "auto" }}>
+              <table>
                 <thead>
-                  <tr><th>Firm line no.</th><th>Mouza</th><th>District</th><th>Submitted</th><th>Actions</th></tr>
+                  <tr>
+                    <th>Firm Line No.</th>
+                    <th>Mouza</th>
+                    <th>District</th>
+                    <th>Submitted</th>
+                    <th>Actions</th>
+                  </tr>
                 </thead>
                 <tbody>
-                  {filteredFirms.map((firm) => (
-                    <tr key={firm._id}>
-                      <td data-label="Firm line no.">{firm.firmLineNumber}</td>
-                      <td data-label="Mouza">{firm.firmMouza}</td>
-                      <td data-label="District">{firm.district}</td>
-                      <td data-label="Submitted">{firm.createdAt ? new Date(firm.createdAt).toLocaleDateString() : "—"}</td>
-                      <td data-label="Actions">
-                        <div className="record-actions">
-                          <button type="button" onClick={() => openDetails(firm)}>Details</button>
-                          <button type="button" onClick={() => openPdf(firm, true)}>PDF</button>
-                          <button type="button" onClick={() => openEdit(firm)}>Edit</button>
-                          <button type="button" className="record-delete" onClick={() => setDeleteTarget(firm)}>Delete</button>
-                        </div>
+                  {firms.map((f) => (
+                    <tr key={f._id}>
+                      <td>{f.firmLineNumber}</td>
+                      <td>{f.firmMouza}</td>
+                      <td>{f.district}</td>
+                      <td>{new Date(f.createdAt).toLocaleDateString()}</td>
+                      <td style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          onClick={() => openFirmForEdit(f)}
+                          style={{
+                            padding: "4px 8px",
+                            background: "#8a6500",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "4px",
+                            cursor: "pointer",
+                            fontSize: "0.75rem",
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => openFirmPdf(f._id)}
+                          style={{
+                            padding: "4px 8px",
+                            background: "#1f2a6b",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "4px",
+                            cursor: "pointer",
+                            fontSize: "0.75rem",
+                          }}
+                        >
+                          View
+                        </button>
+                        <button
+                          onClick={() => openFirmPdf(f._id)}
+                          style={{
+                            padding: "4px 8px",
+                            background: "#00a94f",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "4px",
+                            cursor: "pointer",
+                            fontSize: "0.75rem",
+                          }}
+                        >
+                          PDF
+                        </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
-
+          </section>
+        )}
         <footer className="home-footer">
           <div className="home-footer-item">
             <img src="/logos/a.png" alt="ARMS" className="home-footer-logo" />
-            <div className="home-footer-text"><strong>AR MALIK SEEDS PVT. LTD.</strong></div>
+            <div className="home-footer-text">
+              <strong>AR MALIK SEEDS PVT. LTD.</strong>
+            </div>
           </div>
           <div className="home-footer-item">
-            <img src="/logos/d.png" alt="Matrix" className="home-footer-logo home-footer-logo--matrix" />
-            <div className="home-footer-text"><strong>MATRIX BUSINESS DEVELOPMENT LTD</strong></div>
+            <img
+              src="/logos/d.png"
+              alt="Matrix"
+              className="home-footer-logo home-footer-logo--matrix"
+            />
+            <div className="home-footer-text">
+              <strong>MATRIX BUSINESS DEVELOPMENT LTD</strong>
+            </div>
           </div>
         </footer>
       </div>
-
-      {detailTarget && (
+      {activeStep !== null && (
         <div
-          className="home-modal-backdrop"
-          role="presentation"
+          className="home-modal-overlay"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setDetailTarget(null);
+            if (event.target === event.currentTarget) closeForm();
           }}
         >
-          <section className="home-detail-modal" role="dialog" aria-modal="true" aria-labelledby="record-detail-title">
-            <header className="home-detail-header">
-              <div>
-                <span className="home-section-eyebrow">Submitted firm record</span>
-                <h2 id="record-detail-title">{detailTarget.firmMouza || "Firm details"}</h2>
-                <p>
-                  Line no. {detailTarget.firmLineNumber || "—"}
-                  {detailTarget.createdAt && ` · Submitted ${new Date(detailTarget.createdAt).toLocaleDateString()}`}
-                </p>
-              </div>
-              <button type="button" className="home-detail-close" onClick={() => setDetailTarget(null)} aria-label="Close record details">×</button>
-            </header>
-
-            <nav className="home-detail-tabs" role="tablist" aria-label="Submitted information sections">
-              {recordDetailSections.map((section, index) => (
-                <button
-                  type="button"
-                  role="tab"
-                  id={`record-tab-${index}`}
-                  aria-selected={detailSection === index}
-                  aria-controls="record-detail-panel"
-                  className={detailSection === index ? "active" : ""}
-                  key={section.title}
-                  onClick={() => setDetailSection(index)}
-                >
-                  {section.title}
-                </button>
-              ))}
-            </nav>
-
-            <dl
-              className="home-detail-grid"
-              role="tabpanel"
-              id="record-detail-panel"
-              aria-labelledby={`record-tab-${detailSection}`}
+          <section
+            className="home-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingFirm ? "Edit firm record" : cardDefs[activeStep].title}
+          >
+            <button
+              type="button"
+              className="home-modal-close"
+              onClick={closeForm}
+              aria-label="Close firm form"
             >
-              {recordDetailSections[detailSection].fields.map(([label, path]) => {
-                const value = getValue(detailTarget, path);
-                const isSafeUrl = path === "firmLayout" && typeof value === "string" && /^https?:\/\//i.test(value);
-                return (
-                  <div className="home-detail-item" key={path}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {isSafeUrl
-                        ? <a href={value} target="_blank" rel="noreferrer">Open uploaded layout</a>
-                        : displayRecordValue(value)}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-
-            <footer className="home-detail-footer">
-              <button type="button" className="detail-secondary" onClick={() => openPdf(detailTarget, true)}>Download PDF</button>
-              <button type="button" className="detail-primary" onClick={() => { openEdit(detailTarget); setDetailTarget(null); }}>Edit record</button>
-            </footer>
-          </section>
-        </div>
-      )}
-
-      {deleteTarget && (
-        <div className="home-modal-backdrop" role="presentation">
-          <section className="home-delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
-            <h2 id="delete-title">Delete firm record?</h2>
-            <p>Firm {deleteTarget.firmLineNumber} will be permanently removed from your submissions.</p>
-            <div>
-              <button type="button" className="modal-cancel" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</button>
-              <button type="button" className="modal-confirm" onClick={handleDelete} disabled={deleting}>
-                {deleting ? "Deleting…" : "Delete record"}
-              </button>
-            </div>
+              ×
+            </button>
+            <FirmHistory
+              key={`${editingFirm?._id || "new"}-${activeStep}`}
+              initialStep={activeStep}
+              initialFirm={editingFirm}
+              userId={userId}
+              onSaved={handleFirmSaved}
+              onClose={closeForm}
+            />
           </section>
         </div>
       )}

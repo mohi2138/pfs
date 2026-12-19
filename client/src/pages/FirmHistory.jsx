@@ -1,5 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import api from "../api.js";
+import {
+  cleanFormValue,
+  extraCards,
+  hasCompleteRows,
+  hasFormContent,
+  mergeExtraWithDefaults,
+  soilMoreFields,
+} from "./firmHistoryCards.js";
 import "./FirmHistory.css";
 
 const emptyBoundary = { east: "", west: "", north: "", south: "" };
@@ -34,17 +42,100 @@ const steps = [
   "Firm History & Management",
   "Soil Testing Info",
   "Plantation & Sowing Equipment",
+  ...extraCards.map((card) => card.title),
 ];
+const FIXED_STEPS = 3;
 
-export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, onSaved }) {
+const mergeObject = (base, source) => ({
+  ...base,
+  ...source,
+});
+
+const getDraftKey = (userId, firmId) =>
+  `pfs_firm_draft:v1:${encodeURIComponent(userId || "unknown-user")}:${firmId || "new"}`;
+
+const readDraft = (key, userId, firmId) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return { value: null, warning: "" };
+    const value = JSON.parse(raw);
+    if (
+      value.version !== 1 ||
+      value.userId !== (userId || "unknown-user") ||
+      value.firmId !== (firmId || null)
+    ) {
+      return { value: null, warning: "An outdated draft was ignored." };
+    }
+    return { value, warning: "" };
+  } catch {
+    return { value: null, warning: "The saved draft could not be read." };
+  }
+};
+
+const tokenUserId = () => {
+  const token = localStorage.getItem("token") || "";
+  const encodedPayload = token.split(".")[1] || "";
+  try {
+    const base64Payload = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
+    const paddedPayload = base64Payload.padEnd(Math.ceil(base64Payload.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(paddedPayload));
+    return payload.id || encodedPayload || token;
+  } catch {
+    return encodedPayload || token;
+  }
+};
+
+export default function FirmRecordWizard({
+  initialStep = 0,
+  initialFirm = null,
+  onSaved,
+  onClose,
+  userId = tokenUserId(),
+}) {
+  const firmId = initialFirm?._id || null;
+  const draftKey = getDraftKey(userId, firmId);
+  const [storedDraft] = useState(() => readDraft(draftKey, userId, firmId));
   const [step, setStep] = useState(initialStep);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [uploadedUrl, setUploadedUrl] = useState(initialFirm?.firmLayout || "");
-  const [firm, setFirm] = useState(() => createFirmValues(initialFirm || {}));
+  const draftValues = storedDraft.value;
+  const [draftWarning, setDraftWarning] = useState(storedDraft.warning);
+  const [firm, setFirm] = useState(() =>
+    createFirmValues(mergeObject(initialFirm || {}, draftValues?.firm || {})),
+  );
   const [file, setFile] = useState(null);
-  const [soil, setSoil] = useState(() => createSoilValues(initialFirm || {}));
-  const [plant, setPlant] = useState(() => createPlantValues(initialFirm || {}));
+  const [soil, setSoil] = useState(() =>
+    createSoilValues(mergeObject(initialFirm || {}, draftValues?.soil || {})),
+  );
+  const [plant, setPlant] = useState(() =>
+    createPlantValues(mergeObject(initialFirm || {}, draftValues?.plant || {})),
+  );
+  const [extra, setExtra] = useState(() =>
+    mergeExtraWithDefaults(mergeObject(initialFirm || {}, draftValues?.extra || {})),
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          version: 1,
+          userId: userId || "unknown-user",
+          firmId,
+          firm,
+          soil,
+          plant,
+          extra,
+        }),
+      );
+    } catch (error) {
+      console.error("Firm draft could not be saved:", error);
+    }
+  }, [draftKey, extra, firm, firmId, plant, soil, userId]);
+
+  const setExtraSection = (key, value) =>
+    setExtra((current) => ({ ...current, [key]: value }));
 
   const handleFirmChange = (e) => {
     const { name, value } = e.target;
@@ -70,6 +161,22 @@ export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, 
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const incompleteCard = extraCards.find(
+      (card) => !hasCompleteRows(cleanFormValue(extra[card.key])),
+    );
+    if (incompleteCard) {
+      setStep(steps.indexOf(incompleteCard.title));
+      setMessage(`Complete each started table row in "${incompleteCard.title}" before submitting.`);
+      return;
+    }
+    const missingCard = extraCards.find(
+      (card) => !hasFormContent(cleanFormValue(extra[card.key])),
+    );
+    if (missingCard) {
+      setStep(steps.indexOf(missingCard.title));
+      setMessage(`Complete at least one field in "${missingCard.title}" before submitting.`);
+      return;
+    }
     setLoading(true);
     setMessage("");
     try {
@@ -82,11 +189,19 @@ export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, 
       fd.append("phTest", JSON.stringify(soil.phTest));
       fd.append("soilSalinity", JSON.stringify(soil.soilSalinity));
       Object.entries(plant).forEach(([k, v]) => fd.append(k, v));
+      Object.entries(extra).forEach(([k, v]) =>
+        fd.append(k, JSON.stringify(cleanFormValue(v))),
+      );
       if (file) fd.append("firmLayout", file);
       const res = initialFirm
         ? await api.put(`/firms/${initialFirm._id}`, fd)
         : await api.post("/firms", fd);
       if (res.data?.firmLayout) setUploadedUrl(res.data.firmLayout);
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        setDraftWarning("The saved draft could not be cleared from this browser.");
+      }
       if (onSaved) {
         onSaved(res.data, Boolean(initialFirm));
       } else {
@@ -112,6 +227,8 @@ export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, 
     </div>
   );
 
+  const dynamicCard = step >= FIXED_STEPS ? extraCards[step - FIXED_STEPS] : null;
+
   const soilSection = (key, title) => (
     <div className="fh-fieldset" style={{ marginBottom: "1rem" }}>
       <legend>{title}</legend>
@@ -136,15 +253,19 @@ export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, 
   return (
     <div className="fh-page">
       <h2>{initialFirm ? "Edit firm record" : "New firm record"}</h2>
-      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
-        {steps.map((s, i) => (
-          <span key={i} style={{ padding: "0.3rem 0.7rem", borderRadius: "12px", background: i === step ? "#1f2a6b" : "#e6dcc3", color: i === step ? "#fff" : "#1f2a6b", fontSize: "0.75rem", fontWeight: 600 }}>
-            {i + 1}. {s}
-          </span>
-        ))}
+      <div className="fh-progress" aria-label={`Card ${step + 1} of ${steps.length}`}>
+        <div className="fh-progress-text">Card {step + 1} of {steps.length}</div>
+        <div className="fh-progress-bar">
+          <span style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
+        </div>
       </div>
+      {dynamicCard && <p className="fh-bn">{dynamicCard.bn}</p>}
 
-      <form onSubmit={step === steps.length - 1 ? handleSubmit : (e) => { e.preventDefault(); next(); }} className="fh-form">
+      <form
+        key={step}
+        onSubmit={step === steps.length - 1 ? handleSubmit : (e) => { e.preventDefault(); next(); }}
+        className="fh-form fh-flip"
+      >
         {step === 0 && (
           <>
 <div className="fh-field">
@@ -191,6 +312,11 @@ export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, 
             {soilSection("soilNutrients", "Soil Nutrients Test")}
             {soilSection("phTest", "pH Test")}
             {soilSection("soilSalinity", "Soil Salinity Test")}
+            <DynamicFields
+              fields={soilMoreFields}
+              value={extra.soilMore}
+              onChange={(value) => setExtraSection("soilMore", value)}
+            />
           </>
         )}
 
@@ -212,13 +338,173 @@ export default function FirmRecordWizard({ initialStep = 0, initialFirm = null, 
           </>
         )}
 
+        {dynamicCard && !dynamicCard.years && (
+          <DynamicFields
+            fields={dynamicCard.fields}
+            value={extra[dynamicCard.key]}
+            onChange={(value) => setExtraSection(dynamicCard.key, value)}
+          />
+        )}
+
+        {dynamicCard?.years &&
+          ["y1", "y2"].map((year, index) => (
+            <fieldset className="fh-fieldset" key={year}>
+              <legend>Year {index + 1}</legend>
+              <DynamicFields
+                fields={dynamicCard.fields}
+                value={extra[dynamicCard.key][year]}
+                onChange={(value) =>
+                  setExtraSection(dynamicCard.key, {
+                    ...extra[dynamicCard.key],
+                    [year]: value,
+                  })
+                }
+              />
+            </fieldset>
+          ))}
+
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
           {step > 0 && <button type="button" onClick={prev}>Back</button>}
           {step < steps.length - 1 && <button type="submit">Next</button>}
           {step === steps.length - 1 && <button type="submit" disabled={loading}>{loading ? "Saving..." : initialFirm ? "Save changes" : "Submit All"}</button>}
+          {onClose && <button type="button" onClick={onClose}>Cancel</button>}
         </div>
-        {message && <p className="fh-message">{message}</p>}
+        {(message || draftWarning) && (
+          <p className={`fh-message${message ? " fh-error" : ""}`} role={message ? "alert" : "status"}>
+            {message || draftWarning}
+          </p>
+        )}
       </form>
     </div>
   );
+}
+
+function Control({ definition, value, onChange }) {
+  if (definition.t === "textarea") {
+    return <textarea rows={4} value={value || ""} onChange={(event) => onChange(event.target.value)} />;
+  }
+  if (definition.t === "select") {
+    return (
+      <select value={value || ""} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Select…</option>
+        {definition.opts.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    );
+  }
+  return (
+    <input
+      type={definition.t || "text"}
+      value={value ?? ""}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+function RowsEditor({ definition, value, onChange }) {
+  const rows = Array.isArray(value) && value.length ? value : [Object.fromEntries(definition.cols.map((col) => [col.k, ""]))];
+  const updateCell = (rowIndex, key, nextValue) =>
+    onChange(rows.map((row, index) => index === rowIndex ? { ...row, [key]: nextValue } : row));
+  const totals = (definition.sum || []).map((key) => [
+    key,
+    rows.reduce((sum, row) => sum + (Number.parseFloat(row[key]) || 0), 0),
+  ]);
+  return (
+    <div className="fh-rows">
+      <div className="fh-rows-title">{definition.l}</div>
+      {rows.map((row, rowIndex) => (
+        <div className="fh-row" key={rowIndex}>
+          <div className="fh-row-head">
+            <span>#{rowIndex + 1}</span>
+            {rows.length > 1 && (
+              <button
+                type="button"
+                className="fh-mini fh-mini-del"
+                onClick={() => onChange(rows.filter((_, index) => index !== rowIndex))}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <div className="fh-grid">
+            {definition.cols.map((col) => (
+              <div className="fh-field" key={col.k}>
+                <label>{col.l}</label>
+                <Control
+                  definition={col}
+                  value={row[col.k]}
+                  onChange={(nextValue) => updateCell(rowIndex, col.k, nextValue)}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="fh-mini"
+        onClick={() => onChange([...rows, Object.fromEntries(definition.cols.map((col) => [col.k, ""]))])}
+      >
+        + Add row
+      </button>
+      {totals.length > 0 && (
+        <div className="fh-total">
+          Total: {totals.map(([key, total]) => `${definition.cols.find((col) => col.k === key).l} = ${total}`).join(" | ")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DynamicFields({ fields, value, onChange }) {
+  const setField = (key, nextValue) => onChange({ ...value, [key]: nextValue });
+  return fields.map((definition, index) => {
+    if (definition.t === "heading") {
+      return <h4 className="fh-h" key={`heading-${index}`}>{definition.l}</h4>;
+    }
+    if (definition.t === "rows") {
+      return (
+        <RowsEditor
+          key={definition.k}
+          definition={definition}
+          value={value[definition.k]}
+          onChange={(nextValue) => setField(definition.k, nextValue)}
+        />
+      );
+    }
+    if (definition.t === "multi") {
+      const selected = Array.isArray(value[definition.k]) ? value[definition.k] : [];
+      return (
+        <fieldset className="fh-fieldset" key={definition.k}>
+          <legend>{definition.l}</legend>
+          <div className="fh-checks">
+            {definition.opts.map((option) => (
+              <label className="fh-check" key={option}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(option)}
+                  onChange={(event) => setField(
+                    definition.k,
+                    event.target.checked
+                      ? [...selected, option]
+                      : selected.filter((item) => item !== option),
+                  )}
+                />
+                <span>{option}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      );
+    }
+    return (
+      <div className="fh-field" key={definition.k}>
+        <label>{definition.l}</label>
+        <Control
+          definition={definition}
+          value={value[definition.k]}
+          onChange={(nextValue) => setField(definition.k, nextValue)}
+        />
+      </div>
+    );
+  });
 }

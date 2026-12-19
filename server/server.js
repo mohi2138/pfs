@@ -66,6 +66,37 @@ const mailer = smtpConfigured
     })
   : null;
 
+// Email: on Render's free plan outgoing SMTP is blocked, so prefer an HTTPS email API (Brevo).
+// SMTP stays as a fallback for local development.
+const brevoSender = process.env.MAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER;
+const brevoConfigured = Boolean(process.env.BREVO_API_KEY && brevoSender);
+const mailConfigured = brevoConfigured || Boolean(mailer);
+const sendMail = async ({ to, subject, text, html }) => {
+  if (brevoConfigured) {
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": process.env.BREVO_API_KEY,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender: { email: brevoSender, name: process.env.MAIL_FROM_NAME || "GAP Certification Portal" },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      throw new Error(`Brevo ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    }
+    return;
+  }
+  await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, text, html });
+};
+
 const uploadToCloudinary = (buffer) =>
   new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
@@ -105,7 +136,7 @@ app.post("/users", async (req, res) => {
 });
 
 app.post("/forgot-password", async (req, res) => {
-  if (!mailer) {
+  if (!mailConfigured) {
     return res.status(503).json({ message: "Password reset email is not configured on this server" });
   }
 
@@ -121,9 +152,9 @@ app.post("/forgot-password", async (req, res) => {
       await user.save();
 
       const clientUrl = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/+$/, "");
-      const resetUrl = `${clientUrl}/reset-password/${token}`;
-      await mailer.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      // Link goes through "/" so it works even without a static-site rewrite rule
+      const resetUrl = `${clientUrl}/?resetToken=${token}`;
+      await sendMail({
         to: user.email,
         subject: "Reset your GAP Certification Portal password",
         text: `Use this link within one hour to reset your password: ${resetUrl}`,
@@ -202,9 +233,73 @@ app.post("/login", async (req, res) => {
   }
 });
 
-const parseFirmBody = (body) => {
+const firmObjectFields = [
+  "firmBoundary",
+  "soilNutrients",
+  "phTest",
+  "soilSalinity",
+  "soilMore",
+  "gmo",
+  "fertilizer",
+  "irrigation",
+  "agrochemicals",
+  "intercultural",
+  "harvestStorage",
+  "workerHealth",
+  "traceability",
+  "training",
+  "otherFarmInfo",
+  "harvestMgmt",
+  "otherRisk",
+  "previousYears",
+  "inputStock",
+  "farmInspection",
+  "otherInfo",
+];
+const requiredFirmCards = [
+  ["gmo", "GMO Products"],
+  ["fertilizer", "Fertilizer"],
+  ["irrigation", "Irrigation / Water"],
+  ["agrochemicals", "Agrochemicals / Pesticides"],
+  ["intercultural", "Other Intercultural Operations"],
+  ["harvestStorage", "Harvesting & Post-harvest Handling"],
+  ["workerHealth", "Worker Health Care"],
+  ["traceability", "Traceability"],
+  ["training", "Producer / Farmer Training"],
+  ["otherFarmInfo", "Other Farm Information"],
+  ["harvestMgmt", "Crop Harvest & Post-harvest Management"],
+  ["otherRisk", "Other Risk Identification"],
+  ["previousYears", "Previous 2 Years' Production Info"],
+  ["inputStock", "Input Purchase & Stock"],
+  ["farmInspection", "Farm Inspection"],
+  ["otherInfo", "Other Information"],
+];
+
+const hasFirmCardContent = (value) => {
+  if (Array.isArray(value)) return value.some(hasFirmCardContent);
+  if (value && typeof value === "object") return Object.values(value).some(hasFirmCardContent);
+  return value !== undefined && value !== null && String(value).trim() !== "";
+};
+
+const hasCompleteFirmRows = (value) => {
+  if (Array.isArray(value)) {
+    return value.every((item) => {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const cells = Object.values(item);
+        if (cells.some(hasFirmCardContent) && !cells.every(hasFirmCardContent)) return false;
+      }
+      return hasCompleteFirmRows(item);
+    });
+  }
+  if (value && typeof value === "object") {
+    return Object.values(value).every(hasCompleteFirmRows);
+  }
+  return true;
+};
+
+const parseFirmBody = (body, existingFirm = null) => {
   const data = { ...body };
-  ["firmBoundary", "soilNutrients", "phTest", "soilSalinity"].forEach((key) => {
+  firmObjectFields.forEach((key) => {
     if (typeof data[key] === "string") {
       try {
         data[key] = JSON.parse(data[key]);
@@ -214,7 +309,34 @@ const parseFirmBody = (body) => {
         throw error;
       }
     }
+    if (
+      data[key] !== undefined &&
+      (!data[key] || typeof data[key] !== "object" || Array.isArray(data[key]))
+    ) {
+      const error = new Error(`${key} data must be an object`);
+      error.statusCode = 400;
+      throw error;
+    }
   });
+  const validationData = existingFirm
+    ? { ...existingFirm.toObject(), ...data }
+    : data;
+  const missingCards = requiredFirmCards
+    .filter(([key]) => !hasFirmCardContent(validationData[key]))
+    .map(([, title]) => title);
+  const incompleteRows = requiredFirmCards
+    .filter(([key]) => hasFirmCardContent(validationData[key]) && !hasCompleteFirmRows(validationData[key]))
+    .map(([, title]) => title);
+  if (incompleteRows.length) {
+    const error = new Error(`Complete every started table row. Review: ${incompleteRows.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
+  if (missingCards.length) {
+    const error = new Error(`Complete at least one field in each required card. Missing: ${missingCards.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
   delete data.user;
   delete data._id;
   delete data.createdAt;
@@ -260,7 +382,9 @@ app.get("/firms/:id", requireAuth, async (req, res) => {
 
 app.put("/firms/:id", requireAuth, upload.single("firmLayout"), async (req, res) => {
   try {
-    const data = parseFirmBody(req.body);
+    const existingFirm = await Firm.findOne({ _id: req.params.id, user: req.userId });
+    if (!existingFirm) return res.status(404).json({ message: "Firm record not found" });
+    const data = parseFirmBody(req.body, existingFirm);
     if (req.file) {
       const result = await uploadToCloudinary(req.file.buffer);
       data.firmLayout = result.secure_url;
@@ -307,10 +431,18 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
 
     const PAGE_BOTTOM = 760;
     const col1X = 40;
-    const col2X = 220;
+    const col2X = 218;
     const col1W = 170;
-    const col2W = 340;
-    const rowH = 16;
+    const col2W = 337;
+    const tableWidth = col2X + col2W - col1X;
+    const headerHeight = 20;
+
+    const drawHeader = (y) => {
+      doc.rect(col1X, y, tableWidth, headerHeight).fillAndStroke("#1f2a6b", "#1f2a6b");
+      doc.fillColor("#fff").fontSize(10).font("Helvetica-Bold");
+      doc.text("Field", col1X + 6, y + 5, { width: col1W - 12 });
+      doc.text("Value", col2X + 6, y + 5, { width: col2W - 12 });
+    };
 
     const drawTable = (title, rows) => {
       const filtered = rows.filter(([, v]) => v !== undefined && v !== null && v !== "");
@@ -321,32 +453,33 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
       doc.fontSize(14).fillColor("#1f2a6b").text(title, { underline: true });
       doc.moveDown(0.4);
 
-      doc.rect(col1X, doc.y, col1W + col2W, rowH).fillAndStroke("#1f2a6b", "#1f2a6b");
-      doc.fillColor("#fff").fontSize(10).font("Helvetica-Bold");
-      doc.text("Field", col1X + 6, doc.y - rowH + 4, { width: col1W - 12 });
-      doc.text("Value", col2X + 6, doc.y - rowH + 4, { width: col2W - 12 });
-      doc.moveDown(0.2);
-
       let y = doc.y;
+      drawHeader(y);
+      y += headerHeight;
       filtered.forEach(([k, v], i) => {
-        if (y + rowH > PAGE_BOTTOM) {
+        const label = String(k);
+        const value = typeof v === "object" ? JSON.stringify(v) : String(v);
+        doc.font("Helvetica-Bold").fontSize(9);
+        const labelHeight = doc.heightOfString(label, { width: col1W - 12 });
+        doc.font("Helvetica").fontSize(9);
+        const valueHeight = doc.heightOfString(value, { width: col2W - 12 });
+        const rowHeight = Math.max(18, labelHeight + 8, valueHeight + 8);
+
+        if (y + rowHeight > PAGE_BOTTOM) {
           doc.addPage();
-          y = 50;
-          doc.rect(col1X, y, col1W + col2W, rowH).fillAndStroke("#1f2a6b", "#1f2a6b");
-          doc.fillColor("#fff").fontSize(10).font("Helvetica-Bold");
-          doc.text("Field", col1X + 6, y + 4, { width: col1W - 12 });
-          doc.text("Value", col2X + 6, y + 4, { width: col2W - 12 });
-          y += rowH;
+          y = 40;
+          drawHeader(y);
+          y += headerHeight;
         }
         const bg = i % 2 === 0 ? "#f7f3e8" : "#ffffff";
-        doc.rect(col1X, y, col1W + col2W, rowH).fillAndStroke(bg, "#d8ccb0");
+        doc.rect(col1X, y, tableWidth, rowHeight).fillAndStroke(bg, "#d8ccb0");
         doc.fillColor("#1f2a6b").font("Helvetica-Bold").fontSize(9);
-        doc.text(String(k), col1X + 6, y + 3, { width: col1W - 12 });
+        doc.text(label, col1X + 6, y + 4, { width: col1W - 12 });
         doc.fillColor("#000").font("Helvetica").fontSize(9);
-        doc.text(String(v), col2X + 6, y + 3, { width: col2W - 12 });
-        y += rowH;
+        doc.text(value, col2X + 6, y + 4, { width: col2W - 12 });
+        y += rowHeight;
       });
-      doc.y = y + 8;
+      doc.y = y + 10;
       doc.moveDown(0.6);
     };
 
@@ -405,6 +538,47 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
       ["Seed Needed per Decimal", firm.seedNeededPerDecimal],
       ["Suggestor Name", firm.suggestorName],
     ]);
+
+    const formatPdfLabel = (key) =>
+      key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
+    const flattenPdfSection = (value, label, rows) => {
+      if (value === undefined || value === null || value === "") return;
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => flattenPdfSection(item, `${label} ${index + 1}`, rows));
+        return;
+      }
+      if (typeof value === "object") {
+        Object.entries(value).forEach(([key, item]) =>
+          flattenPdfSection(item, `${label} — ${formatPdfLabel(key)}`, rows),
+        );
+        return;
+      }
+      rows.push([label, String(value)]);
+    };
+    const additionalSections = [
+      ["Soil Risk Identification", firm.soilMore],
+      ["GMO Products", firm.gmo],
+      ["Fertilizer (Chemical / Organic)", firm.fertilizer],
+      ["Irrigation / Water", firm.irrigation],
+      ["Agrochemicals / Pesticides", firm.agrochemicals],
+      ["Other Intercultural Operations", firm.intercultural],
+      ["Harvesting & Post-harvest Handling", firm.harvestStorage],
+      ["Worker Health Care", firm.workerHealth],
+      ["Traceability", firm.traceability],
+      ["Producer / Farmer Training", firm.training],
+      ["Other Farm Information", firm.otherFarmInfo],
+      ["Crop Harvest & Post-harvest Management", firm.harvestMgmt],
+      ["Other Risk Identification", firm.otherRisk],
+      ["Previous 2 Years' Production Info", firm.previousYears],
+      ["Input Purchase & Stock", firm.inputStock],
+      ["Farm Inspection", firm.farmInspection],
+      ["Other Information", firm.otherInfo],
+    ];
+    additionalSections.forEach(([title, section]) => {
+      const rows = [];
+      flattenPdfSection(section, title, rows);
+      drawTable(title, rows);
+    });
 
     doc.end();
   } catch (err) {

@@ -4,10 +4,34 @@
 .fh-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .fh-field label { font-size: 0.85rem; font-weight: 600; color: #1f2a6b; }
 .fh-field input, .fh-field select { padding: 0.6rem; border: 1.5px solid #d8ccb0; border-radius: 8px; font-size: 0.95rem; }
+.fh-field textarea { padding: 0.6rem; border: 1.5px solid #d8ccb0; border-radius: 8px; font: inherit; resize: vertical; }
 .fh-fieldset { border: 1px solid #e6dcc3; border-radius: 8px; padding: 1rem; }
 .fh-fieldset legend { font-weight: 600; color: #1f2a6b; padding: 0 0.5rem; }
-.fh-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; }
+.fh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 .fh-message { color: #008a40; font-weight: 600; }
+.fh-error { color: #b42318; }
 .fh-form button { padding: 0.8rem; background: #1f2a6b; color: #fff; border: none; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
 .fh-form button:hover { background: #00a94f; }
 .fh-form button:disabled { opacity: 0.6; cursor: not-allowed; }
+.fh-progress { margin-bottom: 0.75rem; }
+.fh-progress-text { margin-bottom: 4px; color: #1f2a6b; font-size: 0.8rem; font-weight: 600; }
+.fh-progress-bar { height: 8px; overflow: hidden; background: #e6dcc3; border-radius: 6px; }
+.fh-progress-bar span { display: block; height: 100%; background: #00a94f; transition: width 0.35s ease; }
+.fh-bn { margin: -0.5rem 0 1rem; color: #8a8170; font-size: 0.9rem; }
+.fh-h { margin: 0.5rem 0 0; padding-bottom: 4px; color: #1f2a6b; border-bottom: 2px solid #e6dcc3; }
+.fh-rows { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.75rem; border: 1px dashed #d8ccb0; border-radius: 10px; }
+.fh-rows-title { color: #1f2a6b; font-size: 0.9rem; font-weight: 600; }
+.fh-row { padding: 0.6rem; background: #fbf8ef; border: 1px solid #e6dcc3; border-radius: 8px; }
+.fh-row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; color: #8a8170; font-size: 0.8rem; font-weight: 600; }
+.fh-form button.fh-mini { align-self: flex-start; padding: 0.4rem 0.8rem; background: #00a94f; font-size: 0.8rem; }
+.fh-form button.fh-mini:hover { background: #1f2a6b; }
+.fh-form button.fh-mini-del { background: #d62828; }
+.fh-total { color: #1f2a6b; font-size: 0.85rem; font-weight: 600; }
+.fh-checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; }
+.fh-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; cursor: pointer; }
+.fh-flip { animation: fh-flip-in 0.4s ease; transform-origin: center; }
+@keyframes fh-flip-in { from { opacity: 0; transform: perspective(900px) rotateY(-45deg); } to { opacity: 1; transform: perspective(900px) rotateY(0); } }
+@media (max-width: 600px) {
+  .fh-page { margin: 0.75rem auto; }
+  .fh-grid { grid-template-columns: minmax(0, 1fr); }
+}
