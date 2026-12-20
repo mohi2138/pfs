@@ -14,6 +14,8 @@ const soilTestSchema = new mongoose.Schema(
 const firmSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    // Plot 1, Plot 2 ... numbered per user (assigned by the server, never by the client)
+    plotNumber: { type: Number, min: 1 },
     firmLayout: { type: String }, // file path/URL
     firmLineNumber: { type: String, required: true },
     firmMouza: { type: String, required: true },
@@ -44,6 +46,7 @@ const firmSchema = new mongoose.Schema(
     purchasedSeedQty: { type: String },
     sellerName: { type: String },
     sellerAddress: { type: String },
+    purchaseDate: { type: String },
     price: { type: Number },
     varietyName: { type: String },
     germinationRate: { type: String },
@@ -74,6 +77,12 @@ const firmSchema = new mongoose.Schema(
     otherInfo: { type: mongoose.Schema.Types.Mixed, required: true },
   },
   { timestamps: true }
+);
+
+// One plot number per user. Partial index so older records without a number don't clash.
+firmSchema.index(
+  { user: 1, plotNumber: 1 },
+  { unique: true, partialFilterExpression: { plotNumber: { $type: "number" } } }
 );
 
 const Firm = mongoose.model("Firm", firmSchema);

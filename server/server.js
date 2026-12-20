@@ -8,6 +8,7 @@ import connectDB from "./config/db.js";
 import User from "./model/user.js";
 import PFS from "./model/pfs.js";
 import Firm from "./model/firm.js";
+import Shipment from "./model/shipment.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
@@ -201,6 +202,38 @@ const uploadToCloudinary = (buffer) =>
   });
 
 await connectDB();
+
+// Plots: every firm record is a numbered plot (Plot 1, Plot 2 ...) per user.
+// Records saved before plots existed get numbered here, oldest first.
+const assignMissingPlotNumbers = async () => {
+  const numbered = await Firm.find({ plotNumber: { $type: "number" } }).select("user plotNumber").lean();
+  const lastByUser = new Map();
+  numbered.forEach((firm) => {
+    const key = String(firm.user);
+    lastByUser.set(key, Math.max(lastByUser.get(key) || 0, firm.plotNumber));
+  });
+  const missing = await Firm.find({ plotNumber: { $exists: false } }).sort({ createdAt: 1 }).select("user").lean();
+  for (const firm of missing) {
+    const key = String(firm.user);
+    const plotNumber = (lastByUser.get(key) || 0) + 1;
+    lastByUser.set(key, plotNumber);
+    await Firm.updateOne({ _id: firm._id }, { $set: { plotNumber } }, { timestamps: false });
+  }
+  if (missing.length) console.log(`Assigned plot numbers to ${missing.length} existing record(s)`);
+};
+try {
+  await assignMissingPlotNumbers();
+} catch (error) {
+  console.error("Plot numbering failed:", error.message);
+}
+
+const nextPlotNumber = async (userId) => {
+  const last = await Firm.findOne({ user: userId, plotNumber: { $type: "number" } })
+    .sort({ plotNumber: -1 })
+    .select("plotNumber")
+    .lean();
+  return (last?.plotNumber || 0) + 1;
+};
 
 app.post("/users", async (req, res) => {
   try {
@@ -436,6 +469,7 @@ const parseFirmBody = (body, existingFirm = null) => {
     throw error;
   }
   delete data.user;
+  delete data.plotNumber;
   delete data._id;
   delete data.createdAt;
   delete data.updatedAt;
@@ -465,7 +499,16 @@ app.post("/firms", requireAuth, upload.single("firmLayout"), async (req, res) =>
       const result = await uploadToCloudinary(req.file.buffer);
       data.firmLayout = result.secure_url;
     }
-    const firm = await Firm.create(data);
+    let firm;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        firm = await Firm.create({ ...data, plotNumber: await nextPlotNumber(req.userId) });
+        break;
+      } catch (error) {
+        // two saves at once can pick the same number: the unique index rejects one, so try the next number
+        if (error.code !== 11000 || attempt === 4) throw error;
+      }
+    }
     res.status(201).json(firm);
   } catch (error) {
     const status = error.statusCode || (error.name === "ValidationError" ? 400 : 500);
@@ -476,7 +519,7 @@ app.post("/firms", requireAuth, upload.single("firmLayout"), async (req, res) =>
 
 app.get("/firms", requireAuth, async (req, res) => {
   try {
-    const firms = await Firm.find({ user: req.userId }).sort({ createdAt: -1 });
+    const firms = await Firm.find({ user: req.userId }).sort({ plotNumber: 1, createdAt: 1 });
     res.json(firms);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -539,7 +582,7 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
     const doc = new PDFDocument({ margin: 40, size: "A4" });
     doc.pipe(res);
 
-    doc.fontSize(20).fillColor("#1f2a6b").text("Firm Record", { align: "center" });
+    doc.fontSize(20).fillColor("#1f2a6b").text(firm.plotNumber ? `Plot ${firm.plotNumber} - Firm Record` : "Firm Record", { align: "center" });
     doc.moveDown(0.5);
     doc.fontSize(10).fillColor("#8a8170").text(`Generated: ${new Date().toLocaleString()}`, { align: "center" });
     doc.moveDown();
@@ -642,6 +685,7 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
       ["Purchased Seed Qty", firm.purchasedSeedQty],
       ["Seller Name", firm.sellerName],
       ["Seller Address", firm.sellerAddress],
+      ["Purchase Date", firm.purchaseDate],
       ["Price", firm.price],
       ["Variety Name", firm.varietyName],
       ["Germination Rate", firm.germinationRate],
@@ -698,6 +742,133 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
     doc.end();
   } catch (err) {
     res.status(500).send(err.message);
+  }
+});
+
+// ---------- Delivery labels (QR) ----------
+// Short code printed on the package. No 0/O/1/I so it is easy to read and type by hand.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const makeShipmentCode = () =>
+  "PRT-" + Array.from({ length: 8 }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join("");
+
+const todayInDhaka = () => new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+const formatAddress = (address = {}) =>
+  [address.village, address.postOffice, address.upzilla, address.district].filter(Boolean).join(", ");
+
+app.post("/shipments", requireAuth, async (req, res) => {
+  try {
+    const { firmId, crop, quantity, harvestDate } = req.body || {};
+    const cropName = String(crop || "").trim();
+    const quantityKg = Number(quantity);
+
+    if (!firmId) return res.status(400).json({ message: "Select a plot." });
+    if (!cropName || cropName.length > 80) return res.status(400).json({ message: "Select or enter the vegetable (up to 80 characters)." });
+    if (!Number.isFinite(quantityKg) || quantityKg <= 0 || quantityKg > 1000000) {
+      return res.status(400).json({ message: "Enter a quantity in kg greater than 0." });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(harvestDate || "")) || Number.isNaN(Date.parse(harvestDate))) {
+      return res.status(400).json({ message: "Select the harvest date." });
+    }
+    if (harvestDate > todayInDhaka()) {
+      return res.status(400).json({ message: "Harvest date cannot be in the future." });
+    }
+
+    const firm = await Firm.findOne({ _id: firmId, user: req.userId });
+    if (!firm) return res.status(404).json({ message: "Plot not found." });
+    const user = await User.findById(req.userId);
+    if (!user) return res.status(401).json({ message: "Invalid or expired session" });
+
+    const plot = firm.toObject();
+    ["user", "__v"].forEach((key) => delete plot[key]);
+
+    const producer = {
+      name: user.name,
+      groupName: user.groupName,
+      address: formatAddress(user.presentAddress),
+      mobile: user.mobile,
+    };
+
+    let shipment;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        shipment = await Shipment.create({
+          code: makeShipmentCode(),
+          user: req.userId,
+          firm: firm._id,
+          plotNumber: firm.plotNumber,
+          crop: cropName,
+          quantityKg,
+          harvestDate,
+          producer,
+          plot,
+        });
+        break;
+      } catch (error) {
+        if (error.code !== 11000 || attempt === 4) throw error;
+      }
+    }
+    res.status(201).json({
+      _id: shipment._id,
+      code: shipment.code,
+      plotNumber: shipment.plotNumber,
+      crop: shipment.crop,
+      quantityKg: shipment.quantityKg,
+      harvestDate: shipment.harvestDate,
+      producer: shipment.producer,
+      createdAt: shipment.createdAt,
+    });
+  } catch (error) {
+    const status = error.name === "CastError" || error.name === "ValidationError" ? 400 : 500;
+    res.status(status).json({ message: status === 400 ? "Invalid shipment details." : error.message });
+  }
+});
+
+// The logged-in user's own labels (newest first), without the heavy plot snapshot
+app.get("/shipments", requireAuth, async (req, res) => {
+  try {
+    const shipments = await Shipment.find({ user: req.userId })
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .select("code plotNumber crop quantityKg harvestDate producer createdAt")
+      .lean();
+    res.json(shipments);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Public scan endpoint: no login. Returns the frozen plot data + producer contact, never the
+// producer's email, password or user id.
+const scanHits = new Map();
+app.set("trust proxy", 1);
+const scanRateLimit = (req, res, next) => {
+  const now = Date.now();
+  const entry = scanHits.get(req.ip);
+  if (!entry || entry.reset < now) {
+    scanHits.set(req.ip, { count: 1, reset: now + 60 * 1000 });
+    return next();
+  }
+  entry.count += 1;
+  if (entry.count > 60) return res.status(429).json({ message: "Too many requests. Please wait a minute." });
+  next();
+};
+setInterval(() => {
+  const now = Date.now();
+  scanHits.forEach((entry, ip) => entry.reset < now && scanHits.delete(ip));
+}, 5 * 60 * 1000).unref();
+
+app.get("/public/shipments/:code", scanRateLimit, async (req, res) => {
+  try {
+    const code = String(req.params.code || "").trim().toUpperCase();
+    if (!/^PRT-[A-Z0-9]{8}$/.test(code)) return res.status(404).json({ message: "Label not found." });
+    const shipment = await Shipment.findOne({ code }).select("-user -firm -__v").lean();
+    if (!shipment) return res.status(404).json({ message: "Label not found." });
+    ["_id", "user", "firm", "__v"].forEach((key) => delete shipment[key]);
+    if (shipment.plot) ["user", "__v"].forEach((key) => delete shipment.plot[key]);
+    res.json(shipment);
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load this label." });
   }
 });
 

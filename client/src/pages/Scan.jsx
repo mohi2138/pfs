@@ -1,0 +1,206 @@
+import { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import axios from "axios";
+import { API_BASE } from "../api.js";
+import { extraCards, soilMoreFields, hasFormContent } from "./firmHistoryCards.js";
+import "./Scan.css";
+
+const f = (k, l, t = "text") => ({ k, l, t });
+const testGroup = (k, l) => ({
+  k, l, t: "group",
+  fields: [f("status", "Tested?"), f("testDate", "Test date"), f("testedBy", "Tested by"), f("testingFee", "Testing fee"), f("otherMeasures", "Other measures")],
+});
+
+// Cards 1-3 (their labels are not in firmHistoryCards.js, which holds Cards 4-19)
+const firstCards = [
+  {
+    title: "Firm History",
+    fields: [
+      f("firmLineNumber", "Firm line number"), f("firmMouza", "Firm mouza"), f("union", "Union"), f("upzilla", "Upzilla"), f("district", "District"),
+      { k: "firmBoundary", l: "Firm boundary", t: "group", fields: [f("east", "East"), f("west", "West"), f("north", "North"), f("south", "South")] },
+      f("nearbyFirmsDescription", "Nearby firms"), f("nearbyHazardous", "Hazardous installations nearby"), f("fmpOrIcs", "FMP or ICS"),
+      f("firmEstablishmentYear", "Establishment year"), f("firmOwnership", "Ownership"), f("landAreaDecimals", "Land area (decimals)"),
+      f("soilType", "Soil type"), f("productionType", "Production type"), f("cropsProduced", "Crops produced"), f("numberOfTreesOrGardens", "Number of trees / gardens"),
+      f("firmLayout", "Firm layout", "image"),
+    ],
+  },
+  {
+    title: "Soil Testing",
+    fields: [testGroup("soilNutrients", "Soil nutrients"), testGroup("phTest", "pH test"), testGroup("soilSalinity", "Soil salinity")],
+    extra: "soilMore",
+  },
+  {
+    title: "Plantation & Sowing",
+    fields: [
+      f("purchasedSeedQty", "Purchased seed quantity"), f("sellerName", "Seller name"), f("sellerAddress", "Seller address"), f("purchaseDate", "Purchase date"),
+      f("price", "Price"), f("varietyName", "Variety"), f("germinationRate", "Germination rate"), f("purityRate", "Purity rate"), f("healthyStatus", "Healthy"),
+      f("sowerName", "Sower"), f("sowingDate", "Sowing date"), f("sowingDistance", "Sowing distance"), f("seedNeededPerDecimal", "Seed needed per decimal"), f("suggestorName", "Suggested by"),
+    ],
+  },
+];
+
+const isEmpty = (value) => !hasFormContent(value);
+const text = (value) => (Array.isArray(value) ? value.filter(Boolean).join(", ") : String(value));
+
+function Rows({ field, value }) {
+  const rows = (Array.isArray(value) ? value : []).filter((row) => row && typeof row === "object" && hasFormContent(row));
+  if (!rows.length) return null;
+  const cols = field.cols.filter((col) => rows.some((row) => !isEmpty(row[col.k])));
+  return (
+    <div className="sc-field sc-wide">
+      <div className="sc-label">{field.l}</div>
+      <div className="sc-tablewrap">
+        <table>
+          <thead><tr>{cols.map((col) => <th key={col.k}>{col.l}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i}>{cols.map((col) => <td key={col.k}>{isEmpty(row[col.k]) ? "" : text(row[col.k])}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Fields({ fields, data }) {
+  const source = data && typeof data === "object" ? data : {};
+  return fields.map((field, i) => {
+    if (field.t === "heading") return <h4 key={`h${i}`} className="sc-subhead">{field.l}</h4>;
+    const value = source[field.k];
+    if (isEmpty(value)) return null;
+    if (field.t === "rows") return <Rows key={field.k} field={field} value={value} />;
+    if (field.t === "group") {
+      return (
+        <div key={field.k} className="sc-group sc-wide">
+          <div className="sc-label">{field.l}</div>
+          <div className="sc-grid"><Fields fields={field.fields} data={value} /></div>
+        </div>
+      );
+    }
+    if (field.t === "image") {
+      return (
+        <div key={field.k} className="sc-field sc-wide">
+          <div className="sc-label">{field.l}</div>
+          <a href={String(value)} target="_blank" rel="noopener noreferrer"><img className="sc-image" src={String(value)} alt={field.l} /></a>
+        </div>
+      );
+    }
+    return (
+      <div key={field.k} className="sc-field">
+        <div className="sc-label">{field.l}</div>
+        <div className="sc-value">{text(value)}</div>
+      </div>
+    );
+  });
+}
+
+function Card({ number, title, children, hasData }) {
+  return (
+    <details className="sc-section" open={hasData}>
+      <summary><span className="sc-num">{number}</span>{title}{!hasData && <em> — no records</em>}</summary>
+      <div className="sc-grid">{children}</div>
+    </details>
+  );
+}
+
+const formatDate = (iso) => {
+  if (!iso) return "";
+  const [y, m, d] = String(iso).slice(0, 10).split("-");
+  return d && m && y ? `${d}/${m}/${y}` : iso;
+};
+
+export default function Scan() {
+  const { code } = useParams();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    axios
+      .get(`${API_BASE}/public/shipments/${encodeURIComponent(code)}`)
+      .then((res) => !cancelled && setData(res.data))
+      .catch((err) => {
+        if (cancelled) return;
+        if (err.response?.status === 404) setError("This label was not found. Check the code printed on the package.");
+        else if (err.response?.status === 429) setError("Too many requests. Please wait a minute and try again.");
+        else setError("Unable to load this label. The server may be waking up — please try again in a moment.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code]);
+
+  const plot = data?.plot || {};
+  const sections = [];
+  firstCards.forEach((card, i) => {
+    const hasData = card.fields.some((x) => x.k && !isEmpty(plot[x.k])) || (card.extra && !isEmpty(plot[card.extra]));
+    sections.push(
+      <Card key={card.title} number={i + 1} title={card.title} hasData={hasData}>
+        <Fields fields={card.fields.filter((x) => !soilMoreFields.includes(x))} data={plot} />
+        {card.extra && <Fields fields={soilMoreFields} data={plot[card.extra]} />}
+      </Card>,
+    );
+  });
+  extraCards.forEach((card, i) => {
+    const value = plot[card.key];
+    const hasData = !isEmpty(value);
+    sections.push(
+      <Card key={card.key} number={i + 4} title={card.title} hasData={hasData}>
+        {card.years
+          ? ["y1", "y2"].map((yearKey, n) =>
+              isEmpty(value?.[yearKey]) ? null : (
+                <div key={yearKey} className="sc-group sc-wide">
+                  <div className="sc-label">Year {n + 1}</div>
+                  <div className="sc-grid"><Fields fields={card.fields} data={value[yearKey]} /></div>
+                </div>
+              ),
+            )
+          : <Fields fields={card.fields} data={value} />}
+      </Card>,
+    );
+  });
+
+  return (
+    <div className="sc-page">
+      <div className="sc-card">
+        <div className="sc-stripe" />
+        <header className="sc-header">
+          <div className="sc-brand">PARTNER</div>
+          <h1>Product information</h1>
+        </header>
+
+        {!data && !error && <p className="sc-note">Loading… (the first scan can take up to 30 seconds)</p>}
+        {error && <p className="sc-error" role="alert">{error}</p>}
+
+        {data && (
+          <>
+            <section className="sc-summary">
+              <div className="sc-crop">{data.crop}</div>
+              <div className="sc-grid sc-summary-grid">
+                <div className="sc-field"><div className="sc-label">Quantity</div><div className="sc-value">{data.quantityKg} kg</div></div>
+                <div className="sc-field"><div className="sc-label">Harvest date</div><div className="sc-value">{formatDate(data.harvestDate)}</div></div>
+                <div className="sc-field"><div className="sc-label">Plot</div><div className="sc-value">{data.plotNumber ? `Plot ${data.plotNumber}` : "—"}</div></div>
+                <div className="sc-field"><div className="sc-label">Label code</div><div className="sc-value sc-mono">{data.code}</div></div>
+                <div className="sc-field"><div className="sc-label">Label created</div><div className="sc-value">{formatDate(data.createdAt)}</div></div>
+              </div>
+            </section>
+
+            <section className="sc-summary">
+              <div className="sc-sectiontitle">Producer</div>
+              <div className="sc-grid">
+                <div className="sc-field"><div className="sc-label">Name</div><div className="sc-value">{data.producer?.name}</div></div>
+                <div className="sc-field"><div className="sc-label">Group</div><div className="sc-value">{data.producer?.groupName}</div></div>
+                <div className="sc-field"><div className="sc-label">Address</div><div className="sc-value">{data.producer?.address}</div></div>
+                <div className="sc-field"><div className="sc-label">Mobile</div><div className="sc-value">{data.producer?.mobile}</div></div>
+              </div>
+            </section>
+
+            <div className="sc-sectiontitle sc-pad">Plot records (as on the label date)</div>
+            <div className="sc-sections">{sections}</div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

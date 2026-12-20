@@ -21,7 +21,7 @@ const emptyFirm = {
 };
 const firmFields = Object.keys(emptyFirm).filter((key) => key !== "firmBoundary");
 const plantFields = [
-  "purchasedSeedQty", "sellerName", "sellerAddress", "price", "varietyName",
+  "purchasedSeedQty", "sellerName", "sellerAddress", "purchaseDate", "price", "varietyName",
   "germinationRate", "purityRate", "healthyStatus", "sowerName", "sowingDate",
   "sowingDistance", "seedNeededPerDecimal", "suggestorName",
 ];
@@ -380,7 +380,7 @@ export default function FirmRecordWizard({
 
   return (
     <div className="fh-page">
-      <h2>{initialFirm ? "Edit firm record" : "New firm record"}</h2>
+      <h2>{initialFirm ? (initialFirm.plotNumber ? `Edit Plot ${initialFirm.plotNumber}` : "Edit firm record") : "New plot"}</h2>
       <div className="fh-progress" aria-label={`Card ${step + 1} of ${steps.length}`}>
         <div className="fh-progress-text">Card {step + 1} of {steps.length}</div>
         <div className="fh-progress-bar">
@@ -464,6 +464,7 @@ export default function FirmRecordWizard({
             {field("purchasedSeedQty", "Purchased seed/plants quantity", plant.purchasedSeedQty, handlePlantChange)}
             {field("sellerName", "Seller's name", plant.sellerName, handlePlantChange)}
             {field("sellerAddress", "Seller's address", plant.sellerAddress, handlePlantChange)}
+            {field("purchaseDate", "Purchase date of seed/plants", plant.purchaseDate, handlePlantChange, "date", false)}
             {field("price", "Price", plant.price, handlePlantChange, "number")}
             {field("varietyName", "Variety name", plant.varietyName, handlePlantChange)}
             {field("germinationRate", "Germination rate", plant.germinationRate, handlePlantChange)}

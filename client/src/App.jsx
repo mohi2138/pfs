@@ -4,6 +4,8 @@ import Signup from "./pages/Signup.jsx";
 import Login from "./pages/Login.jsx";
 import Home from "./pages/Home.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
+import Delivery from "./pages/Delivery.jsx";
+import Scan from "./pages/Scan.jsx";
 
 // "/" normally goes to signup, but a password-reset email link arrives as /?resetToken=...
 function RootRedirect() {
@@ -20,6 +22,8 @@ function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password/:token" element={<ResetPassword />} />
+      <Route path="/delivery" element={<ProtectedRoute><Delivery /></ProtectedRoute>} />
+      <Route path="/scan/:code" element={<Scan />} />
       <Route path="/home" element={<ProtectedRoute><Home /></ProtectedRoute>} />
     </Routes>
   );

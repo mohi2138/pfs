@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import api, { getAuthToken } from "../api.js";
 import FirmHistory from "./FirmHistory.jsx";
 import "./Home.css";
@@ -136,6 +136,7 @@ export default function Home() {
   const [activeStep, setActiveStep] = useState(null);
   const [editingFirm, setEditingFirm] = useState(null);
   const [firms, setFirms] = useState([]);
+  const [selectedPlotId, setSelectedPlotId] = useState("");
   const [pdfError, setPdfError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
@@ -146,15 +147,21 @@ export default function Home() {
       .catch(() => {});
   }, []);
 
-  const openCard = (step) => {
-    setEditingFirm(null);
+  // The plot the 19 cards below work on (latest plot until the user picks another)
+  const selectedPlot = firms.find((firm) => firm._id === selectedPlotId) || firms[firms.length - 1] || null;
+
+  const openFirmForEdit = (firm, step = 0) => {
+    setEditingFirm(firm);
     setActiveStep(step);
   };
 
-  const openFirmForEdit = (firm) => {
-    setEditingFirm(firm);
-    setActiveStep(0);
+  // A card tile opens that card of the selected plot (or starts a new plot when there is none yet)
+  const openCard = (step) => {
+    if (selectedPlot) openFirmForEdit(selectedPlot, step);
+    else openFirmForEdit(null, step);
   };
+
+  const openNewPlot = () => openFirmForEdit(null, 0);
 
   const closeForm = () => {
     setActiveStep(null);
@@ -165,8 +172,9 @@ export default function Home() {
     setFirms((current) =>
       wasEditing
         ? current.map((firm) => firm._id === savedFirm._id ? savedFirm : firm)
-        : [savedFirm, ...current],
+        : [...current, savedFirm].sort((a, b) => (a.plotNumber || 0) - (b.plotNumber || 0)),
     );
+    setSelectedPlotId(savedFirm._id);
     setSuccessMessage(
       wasEditing ? "Firm record updated successfully." : "Firm record submitted successfully.",
     );
@@ -327,6 +335,35 @@ export default function Home() {
           </button>
         </div>
 
+        <div className="home-plotbar">
+          <span className="home-plotbar-label">Plot</span>
+          {firms.length > 0 ? (
+            <select
+              className="home-plotbar-select"
+              aria-label="Choose a plot to work on"
+              value={selectedPlot?._id || ""}
+              onChange={(event) => setSelectedPlotId(event.target.value)}
+            >
+              {firms.map((firm) => (
+                <option key={firm._id} value={firm._id}>
+                  Plot {firm.plotNumber} — {firm.firmLineNumber}, {firm.firmMouza}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="home-plotbar-empty">No plots yet — tap Add plot, or any card below, to start</span>
+          )}
+          <button type="button" className="home-addplot" onClick={openNewPlot}>
+            + Add plot
+          </button>
+          <Link
+            className="home-deliverylink"
+            to={selectedPlot ? `/delivery?plot=${selectedPlot._id}` : "/delivery"}
+          >
+            Delivery &amp; QR label
+          </Link>
+        </div>
+
         <section className="home-hero">
           <span className="home-hero-tag">GAP Certification Portal</span>
           <h2 className="home-hero-title">Welcome</h2>
@@ -357,12 +394,13 @@ export default function Home() {
 
         {firms.length > 0 && (
           <section className="home-content" style={{ marginTop: "24px" }}>
-            <span className="home-content-title">Submitted Firm Records</span>
+            <span className="home-content-title">My Plots</span>
             {pdfError && <p role="alert" className="home-pdf-error">{pdfError}</p>}
             <div style={{ overflowX: "auto" }}>
               <table>
                 <thead>
                   <tr>
+                    <th>Plot</th>
                     <th>Firm Line No.</th>
                     <th>Mouza</th>
                     <th>District</th>
@@ -373,6 +411,7 @@ export default function Home() {
                 <tbody>
                   {firms.map((f) => (
                     <tr key={f._id}>
+                      <td><strong>Plot {f.plotNumber}</strong></td>
                       <td>{f.firmLineNumber}</td>
                       <td>{f.firmMouza}</td>
                       <td>{f.district}</td>
@@ -458,7 +497,7 @@ export default function Home() {
             className="home-modal"
             role="dialog"
             aria-modal="true"
-            aria-label={editingFirm ? "Edit firm record" : cardDefs[activeStep].title}
+            aria-label={editingFirm ? `Edit Plot ${editingFirm.plotNumber}` : "New plot"}
           >
             <button
               type="button"
