@@ -15,6 +15,7 @@ import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { v2 as cloudinary } from "cloudinary";
 import PDFDocument from "pdfkit";
+import { renderBanglaFirmPdf } from "./firmPdfBn.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -742,6 +743,39 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
     doc.end();
   } catch (err) {
     res.status(500).send(err.message);
+  }
+});
+
+// Bangla version of the firm PDF (official Producer Register layout)
+app.get("/firms/:id/pdf-bn", requireAuth, async (req, res) => {
+  try {
+    const firm = await Firm.findOne({ _id: req.params.id, user: req.userId });
+    if (!firm) return res.status(404).send("Not found");
+    const user = await User.findById(req.userId);
+
+    const doc = new PDFDocument({
+      size: "A4",
+      margins: { top: 40, left: 40, right: 40, bottom: 10 },
+      bufferPages: true,
+      info: { Title: `Producer Register - Plot ${firm.plotNumber || ""}` },
+    });
+    const chunks = [];
+    doc.on("data", (chunk) => chunks.push(chunk));
+    const finished = new Promise((resolve, reject) => {
+      doc.on("end", resolve);
+      doc.on("error", reject);
+    });
+    // Build the whole file first, so a failure returns an error instead of a half-written PDF
+    await renderBanglaFirmPdf(doc, { firm: firm.toObject(), user: user ? user.toObject() : null });
+    doc.end();
+    await finished;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="plot-${firm.plotNumber || firm._id}-bangla.pdf"`);
+    res.send(Buffer.concat(chunks));
+  } catch (err) {
+    console.error("Bangla PDF failed:", err.message);
+    res.status(500).send("Unable to create the Bangla PDF.");
   }
 });
 

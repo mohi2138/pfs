@@ -187,7 +187,7 @@ export default function Home() {
     return () => window.clearTimeout(timeoutId);
   }, [successMessage]);
 
-  const openFirmPdf = async (firmId) => {
+  const openFirmPdf = async (firmId, bangla = false) => {
     setPdfError("");
     const pdfWindow = window.open("about:blank", "_blank");
     if (!pdfWindow) {
@@ -196,7 +196,7 @@ export default function Home() {
     }
     pdfWindow.opener = null;
     try {
-      const response = await api.get(`/firms/${firmId}/pdf`, { responseType: "blob" });
+      const response = await api.get(`/firms/${firmId}/${bangla ? "pdf-bn" : "pdf"}`, { responseType: "blob" });
       const pdfUrl = URL.createObjectURL(response.data);
       pdfWindow.location.href = pdfUrl;
       window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
@@ -458,6 +458,20 @@ export default function Home() {
                           }}
                         >
                           PDF
+                        </button>
+                        <button
+                          onClick={() => openFirmPdf(f._id, true)}
+                          style={{
+                            padding: "4px 8px",
+                            background: "#d62828",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "4px",
+                            cursor: "pointer",
+                            fontSize: "0.75rem",
+                          }}
+                        >
+                          বাংলা PDF
                         </button>
                       </td>
                     </tr>
