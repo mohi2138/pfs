@@ -17,6 +17,14 @@
 .fh-progress-text { margin-bottom: 4px; color: #1f2a6b; font-size: 0.8rem; font-weight: 600; }
 .fh-progress-bar { height: 8px; overflow: hidden; background: #e6dcc3; border-radius: 6px; }
 .fh-progress-bar span { display: block; height: 100%; background: #00a94f; transition: width 0.35s ease; }
+.fh-card-nav { margin-bottom: 1rem; }
+.fh-card-nav > p { margin: 0 0 0.5rem; color: #1f2a6b; font-size: 0.9rem; font-weight: 600; }
+.fh-card-nav-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.5rem; max-height: 220px; overflow-y: auto; padding: 2px 6px 2px 2px; }
+.fh-card-nav button { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; min-height: 58px; padding: 0.55rem 0.65rem; border: 1px solid #d8ccb0; border-radius: 8px; background: #fff; color: #1f2a6b; font: inherit; text-align: left; cursor: pointer; }
+.fh-card-nav button:hover, .fh-card-nav button.fh-card-nav-active { border-color: #00a94f; background: #effaf3; }
+.fh-card-nav button:focus-visible { outline: 2px solid #1f2a6b; outline-offset: 2px; }
+.fh-card-nav button span { color: #8a8170; font-size: 0.72rem; font-weight: 600; }
+.fh-card-nav button strong { font-size: 0.82rem; line-height: 1.3; }
 .fh-bn { margin: -0.5rem 0 1rem; color: #8a8170; font-size: 0.9rem; }
 .fh-h { margin: 0.5rem 0 0; padding-bottom: 4px; color: #1f2a6b; border-bottom: 2px solid #e6dcc3; }
 .fh-rows { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.75rem; border: 1px dashed #d8ccb0; border-radius: 10px; }

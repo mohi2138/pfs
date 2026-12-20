@@ -219,6 +219,7 @@ export default function FirmRecordWizard({
   const [step, setStep] = useState(initialStep);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const formRef = useRef(null);
   const messageRef = useRef(null);
   const [uploadedUrl, setUploadedUrl] = useState(initialFirm?.firmLayout || "");
   const draftValues = storedDraft.value;
@@ -284,6 +285,13 @@ export default function FirmRecordWizard({
 
   const next = () => setStep((s) => Math.min(s + 1, steps.length - 1));
   const prev = () => setStep((s) => Math.max(s - 1, 0));
+  const nextAfterValidation = () => {
+    if (formRef.current?.reportValidity()) next();
+  };
+  const selectStep = (nextStep) => {
+    setMessage("");
+    setStep(nextStep);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -400,9 +408,34 @@ export default function FirmRecordWizard({
         </p>
       )}
 
+      {initialFirm && (
+        <nav className="fh-card-nav" aria-label="Choose a card to edit">
+          <p>Choose a card to edit. Save your changes from any card.</p>
+          <div className="fh-card-nav-list">
+            {steps.map((title, index) => (
+              <button
+                type="button"
+                key={title}
+                className={index === step ? "fh-card-nav-active" : ""}
+                aria-current={index === step ? "step" : undefined}
+                onClick={() => selectStep(index)}
+              >
+                <span>Card {index + 1}</span>
+                <strong>{title}</strong>
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
+
       <form
+        ref={formRef}
         key={step}
-        onSubmit={step === steps.length - 1 ? handleSubmit : (e) => { e.preventDefault(); next(); }}
+        onSubmit={initialFirm
+          ? handleSubmit
+          : step === steps.length - 1
+            ? handleSubmit
+            : (e) => { e.preventDefault(); next(); }}
         className="fh-form fh-flip"
       >
         {step === 0 && (
@@ -505,8 +538,24 @@ export default function FirmRecordWizard({
 
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
           {step > 0 && <button type="button" onClick={prev}>Back</button>}
-          {step < steps.length - 1 && <button type="submit">Next</button>}
-          {step === steps.length - 1 && <button type="submit" disabled={loading}>{loading ? "Saving..." : initialFirm ? "Save changes" : "Submit All"}</button>}
+          {step < steps.length - 1 && (
+            <button
+              type={initialFirm ? "button" : "submit"}
+              onClick={initialFirm ? nextAfterValidation : undefined}
+            >
+              Next
+            </button>
+          )}
+          {initialFirm && (
+            <button type="submit" disabled={loading}>
+              {loading ? "Saving..." : "Save changes"}
+            </button>
+          )}
+          {!initialFirm && step === steps.length - 1 && (
+            <button type="submit" disabled={loading}>
+              {loading ? "Saving..." : "Submit All"}
+            </button>
+          )}
           {onClose && <button type="button" onClick={onClose}>Cancel</button>}
         </div>
       </form>

@@ -298,10 +298,10 @@ export default function Home() {
               alignItems: "center",
               gap: "6px",
               padding: "6px 12px",
-              background: "#f7f3e8",
+              background: "var(--hm-card-soft)",
               borderRadius: "20px",
               fontSize: "0.85rem",
-              color: "#1f2a6b",
+              color: "var(--hm-navy)",
               fontWeight: 600,
             }}
           >
@@ -322,7 +322,7 @@ export default function Home() {
             onClick={handleLogout}
             style={{
               padding: "6px 14px",
-              background: "#d62828",
+              background: "var(--hm-red)",
               color: "#fff",
               border: "none",
               borderRadius: "6px",
@@ -421,7 +421,7 @@ export default function Home() {
                           onClick={() => openFirmForEdit(f)}
                           style={{
                             padding: "4px 8px",
-                            background: "#8a6500",
+                            background: "var(--hm-gold-dark)",
                             color: "#fff",
                             border: "none",
                             borderRadius: "4px",
@@ -435,7 +435,7 @@ export default function Home() {
                           onClick={() => openFirmPdf(f._id)}
                           style={{
                             padding: "4px 8px",
-                            background: "#1f2a6b",
+                            background: "var(--hm-navy)",
                             color: "#fff",
                             border: "none",
                             borderRadius: "4px",
@@ -449,7 +449,7 @@ export default function Home() {
                           onClick={() => openFirmPdf(f._id)}
                           style={{
                             padding: "4px 8px",
-                            background: "#00a94f",
+                            background: "var(--hm-green-dark)",
                             color: "#fff",
                             border: "none",
                             borderRadius: "4px",
@@ -463,7 +463,7 @@ export default function Home() {
                           onClick={() => openFirmPdf(f._id, true)}
                           style={{
                             padding: "4px 8px",
-                            background: "#d62828",
+                            background: "var(--hm-gold-dark)",
                             color: "#fff",
                             border: "none",
                             borderRadius: "4px",
