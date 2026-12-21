@@ -4,22 +4,141 @@ import api, { getAuthToken } from "../api.js";
 import FirmHistory from "./FirmHistory.jsx";
 import "./Home.css";
 
-const FirmIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M3 21h18" />
-    <path d="M5 21V8l7-5 7 5v13" />
-    <path d="M9 21v-6h6v6" />
-  </svg>
-);
+const cardIconShapes = {
+  firm: (
+    <>
+      <path d="M3 21h18" />
+      <path d="M5 21V8l7-5 7 5v13" />
+      <path d="M9 21v-6h6v6" />
+    </>
+  ),
+  soil: (
+    <>
+      <path d="M12 2v6" />
+      <path d="M8 8h8" />
+      <path d="M6 12h12" />
+      <path d="M4 16h16" />
+      <path d="M2 20h20" />
+    </>
+  ),
+  plant: (
+    <>
+      <path d="M12 22V12" />
+      <path d="M12 12C12 7 7 4 4 6" />
+      <path d="M12 12C12 7 17 4 20 6" />
+      <path d="M12 16c0-3-3-5-5-4" />
+      <path d="M12 16c0-3 3-5 5-4" />
+    </>
+  ),
+  gmo: (
+    <>
+      <path d="M7 3c10 4 10 14 0 18" />
+      <path d="M17 3C7 7 7 17 17 21" />
+      <path d="M8 6h8M6.5 10h11M6.5 14h11M8 18h8" />
+    </>
+  ),
+  fertilizer: (
+    <>
+      <path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6l-7-3Z" />
+      <path d="M12 16V9" />
+      <path d="M12 12c-3 0-4-2-4-4 3 0 4 2 4 4ZM12 14c0-3 2-4 4-4 0 3-2 4-4 4Z" />
+    </>
+  ),
+  irrigation: (
+    <>
+      <path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z" />
+      <path d="M9 15a3 3 0 0 0 3 3" />
+    </>
+  ),
+  agrochemicals: (
+    <>
+      <path d="M9 3h6v4H9zM10 7v3l-3 3v7h10v-7l-3-3V7" />
+      <path d="M7 15h10M18 10l2-2M19 13h3M18 16l2 2" />
+    </>
+  ),
+  intercultural: (
+    <>
+      <path d="m5 20 9-9" />
+      <path d="m12 7 5-5 5 5-5 5" />
+      <path d="M3 21h7M7 17l4 4" />
+      <path d="M15 5 5 15" />
+    </>
+  ),
+  harvestStorage: (
+    <>
+      <path d="M4 10h16l-2 10H6L4 10Z" />
+      <path d="M3 10h18M7 10l2 10m6-10-2 10" />
+      <path d="M8 7c0-2 2-3 4-3s4 1 4 3" />
+    </>
+  ),
+  workerHealth: (
+    <>
+      <path d="M20.8 8.6c0 5.2-8.8 11-8.8 11s-8.8-5.8-8.8-11A4.6 4.6 0 0 1 12 6.1a4.6 4.6 0 0 1 8.8 2.5Z" />
+      <path d="M9 11h6M12 8v6" />
+    </>
+  ),
+  traceability: (
+    <>
+      <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+      <circle cx="12" cy="10" r="2.5" />
+      <path d="M4 4 2 6m18-2 2 2" />
+    </>
+  ),
+  training: (
+    <>
+      <path d="M3 5.5A3.5 3.5 0 0 1 6.5 2H12v18H6.5A3.5 3.5 0 0 0 3 23V5.5Z" />
+      <path d="M21 5.5A3.5 3.5 0 0 0 17.5 2H12v18h5.5A3.5 3.5 0 0 1 21 23V5.5Z" />
+      <path d="M6 7h3m6 0h3" />
+    </>
+  ),
+  otherFarmInfo: (
+    <>
+      <path d="M3 21V9l9-6 9 6v12" />
+      <path d="M2 21h20M8 21v-7h8v7M7 10h.01M12 10h.01M17 10h.01" />
+    </>
+  ),
+  harvestMgmt: (
+    <>
+      <path d="M12 21V9" />
+      <path d="M12 13c-4 0-6-3-6-7 4 0 6 3 6 7ZM12 10c0-4 2-6 6-6 0 4-2 6-6 6Z" />
+      <path d="M8 21h8M10 18h4" />
+    </>
+  ),
+  otherRisk: (
+    <>
+      <path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3Z" />
+      <path d="M12 8v5m0 3h.01" />
+    </>
+  ),
+  previousYears: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M7 3v4m10-4v4M3 10h18M8 14h3m2 0h3m-8 3h3" />
+      <path d="m16 17 2 2 3-3" />
+    </>
+  ),
+  inputStock: (
+    <>
+      <path d="m3 7 9-4 9 4-9 4-9-4Z" />
+      <path d="M3 7v10l9 4 9-4V7M12 11v10" />
+      <path d="m7 5 9 4" />
+    </>
+  ),
+  farmInspection: (
+    <>
+      <rect x="5" y="4" width="14" height="18" rx="2" />
+      <path d="M9 4.5h6a1.5 1.5 0 0 0-3-1 1.5 1.5 0 0 0-3 1ZM8 12l2 2 5-5m-7 9h8" />
+    </>
+  ),
+  otherInfo: (
+    <>
+      <path d="M6 3h8l5 5v13H6z" />
+      <path d="M14 3v5h5m-7 3v4m0 3h.01" />
+    </>
+  ),
+};
 
-const SoilIcon = () => (
+const CardIcon = ({ name }) => (
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -27,29 +146,9 @@ const SoilIcon = () => (
     strokeWidth="1.8"
     strokeLinecap="round"
     strokeLinejoin="round"
+    aria-hidden="true"
   >
-    <path d="M12 2v6" />
-    <path d="M8 8h8" />
-    <path d="M6 12h12" />
-    <path d="M4 16h16" />
-    <path d="M2 20h20" />
-  </svg>
-);
-
-const PlantIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M12 22V12" />
-    <path d="M12 12C12 7 7 4 4 6" />
-    <path d="M12 12C12 7 17 4 20 6" />
-    <path d="M12 16c0-3-3-5-5-4" />
-    <path d="M12 16c0-3 3-5 5-4" />
+    {cardIconShapes[name]}
   </svg>
 );
 
@@ -67,54 +166,48 @@ const ChevronIcon = ({ open }) => (
   </svg>
 );
 
-const NumIcon = ({ n }) => (
-  <span style={{ fontWeight: 700, fontSize: "1.05rem", lineHeight: 1 }}>
-    {n}
-  </span>
-);
-
 const extraTitles = [
-  ["GMO Products", "GMO crop information"],
-  ["Fertilizer", "Chemical and organic fertilizer records"],
-  ["Irrigation / Water", "Water source, testing and irrigation records"],
-  ["Agrochemicals", "Pesticide use, PHI, PPE and pest records"],
-  ["Intercultural Operations", "Weeding, mulching, traps and others"],
-  ["Harvest & Post-harvest", "Harvest containers and handling hygiene"],
-  ["Worker Health Care", "Hygiene, toilets, water and health checks"],
-  ["Traceability", "Site identification and supply records"],
-  ["Training", "Producer / farmer training records"],
-  ["Other Farm Info", "Worker numbers and sales places"],
-  ["Harvest Management", "Yield, transport and sales records"],
-  ["Other Risks", "Risk identification and management plan"],
-  ["Previous 2 Years", "Past two years' production information"],
-  ["Input Stock", "Input purchase and stock register"],
-  ["Farm Inspection", "Inspection records"],
-  ["Other Information", "Any other applicable information"],
+  ["GMO Products", "GMO crop information", "gmo"],
+  ["Fertilizer", "Chemical and organic fertilizer records", "fertilizer"],
+  ["Irrigation / Water", "Water source, testing and irrigation records", "irrigation"],
+  ["Agrochemicals", "Pesticide use, PHI, PPE and pest records", "agrochemicals"],
+  ["Intercultural Operations", "Weeding, mulching, traps and others", "intercultural"],
+  ["Harvest & Post-harvest", "Harvest containers and handling hygiene", "harvestStorage"],
+  ["Worker Health Care", "Hygiene, toilets, water and health checks", "workerHealth"],
+  ["Traceability", "Site identification and supply records", "traceability"],
+  ["Training", "Producer / farmer training records", "training"],
+  ["Other Farm Info", "Worker numbers and sales places", "otherFarmInfo"],
+  ["Harvest Management", "Yield, transport and sales records", "harvestMgmt"],
+  ["Other Risks", "Risk identification and management plan", "otherRisk"],
+  ["Previous 2 Years", "Past two years' production information", "previousYears"],
+  ["Input Stock", "Input purchase and stock register", "inputStock"],
+  ["Farm Inspection", "Inspection records", "farmInspection"],
+  ["Other Information", "Any other applicable information", "otherInfo"],
 ];
 
 const cardDefs = [
   {
     title: "Firm History",
     text: "View and manage firm details and records",
-    icon: <FirmIcon />,
+    icon: "firm",
     step: 0,
   },
   {
     title: "Soil Info",
     text: "Soil testing and nutrient information",
-    icon: <SoilIcon />,
+    icon: "soil",
     step: 1,
   },
   {
     title: "Plantation Info",
     text: "Plantation and sowing equipment data",
-    icon: <PlantIcon />,
+    icon: "plant",
     step: 2,
   },
-  ...extraTitles.map(([title, text], i) => ({
+  ...extraTitles.map(([title, text, icon], i) => ({
     title,
     text,
-    icon: <NumIcon n={i + 4} />,
+    icon,
     step: i + 3,
   })),
 ];
@@ -382,7 +475,7 @@ export default function Home() {
               onClick={() => openCard(c.step)}
               aria-haspopup="dialog"
             >
-              <span className="home-action-icon">{c.icon}</span>
+              <span className="home-action-icon"><CardIcon name={c.icon} /></span>
               <span className="home-action-body">
                 <span className="home-action-title">{c.title}</span>
                 <span className="home-action-text">{c.text}</span>
