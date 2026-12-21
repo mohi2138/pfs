@@ -9,7 +9,12 @@
 .sc-header { padding: 18px 20px 6px; }
 .sc-brand { font-weight: 800; letter-spacing: 0.12em; color: var(--sc-green); font-size: 0.85rem; }
 .sc-header h1 { margin: 2px 0 0; font-size: 1.4rem; color: var(--sc-navy); }
-.sc-note { margin: 16px 20px; color: var(--sc-muted); }
+.sc-loading { display: flex; align-items: flex-start; gap: 14px; margin: 20px; padding: 18px; border: 1px solid #cfe2d4; border-radius: 14px; background: #f2f8f3; color: #23332b; }
+.sc-spinner { flex: 0 0 32px; width: 32px; height: 32px; margin-top: 2px; border: 3px solid #d5e8da; border-top-color: #145a43; border-right-color: #2f8f5b; border-radius: 50%; animation: sc-spin 0.85s linear infinite; }
+.sc-loading strong { display: block; color: #145a43; font-size: 1rem; }
+.sc-loading p { margin: 5px 0 0; color: var(--sc-muted); font-size: 0.88rem; line-height: 1.55; }
+@keyframes sc-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sc-spinner { animation: none; } }
 .sc-error { margin: 16px 20px; padding: 12px; border-radius: 10px; background: #fdecec; color: var(--sc-red); border: 1px solid #f5c2c2; }
 .sc-summary { margin: 12px 14px 0; padding: 14px; background: var(--sc-paper); border: 1px solid var(--sc-line); border-radius: 12px; }
 .sc-crop { font-size: 1.5rem; font-weight: 800; color: var(--sc-navy); margin-bottom: 8px; }

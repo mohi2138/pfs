@@ -170,7 +170,19 @@ export default function Scan() {
           <h1>Product information</h1>
         </header>
 
-        {!data && !error && <p className="sc-note">Loading… (the first scan can take up to 30 seconds)</p>}
+        {!data && !error && (
+          <div className="sc-loading" role="status" aria-live="polite">
+            <span className="sc-spinner" aria-hidden="true" />
+            <div>
+              <strong>Gathering your farm records</strong>
+              <p>
+                We’re connecting to the traceability service. If the server is
+                waking up, this may take up to 30 seconds. Please keep this page
+                open.
+              </p>
+            </div>
+          </div>
+        )}
         {error && <p className="sc-error" role="alert">{error}</p>}
 
         {data && (
