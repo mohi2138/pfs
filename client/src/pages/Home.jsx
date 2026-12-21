@@ -231,6 +231,7 @@ export default function Home() {
   const [firms, setFirms] = useState([]);
   const [selectedPlotId, setSelectedPlotId] = useState("");
   const [pdfError, setPdfError] = useState("");
+  const [pdfLoading, setPdfLoading] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
   useEffect(() => {
@@ -281,6 +282,7 @@ export default function Home() {
   }, [successMessage]);
 
   const openFirmPdf = async (firmId, bangla = false) => {
+    if (pdfLoading) return;
     setPdfError("");
     const pdfWindow = window.open("about:blank", "_blank");
     if (!pdfWindow) {
@@ -288,7 +290,38 @@ export default function Home() {
       return;
     }
     pdfWindow.opener = null;
+    const language = bangla ? "Bangla" : "English";
+    setPdfLoading(language);
     try {
+      pdfWindow.document.open();
+      pdfWindow.document.write(`<!doctype html>
+        <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Preparing ${language} PDF</title>
+            <style>
+              * { box-sizing: border-box; }
+              body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f1f5f0; color: #23332b; font: 16px/1.6 system-ui, sans-serif; }
+              main { display: flex; align-items: flex-start; gap: 16px; width: min(100%, 520px); padding: 24px; border: 1px solid #d8e4da; border-radius: 18px; background: #fff; box-shadow: 0 16px 40px rgba(20, 90, 67, .12); }
+              .spinner { flex: 0 0 38px; width: 38px; height: 38px; border: 4px solid #d8e4da; border-top-color: #145a43; border-right-color: #2f8f5b; border-radius: 50%; animation: spin .85s linear infinite; }
+              h1 { margin: 0; color: #145a43; font-size: 1.15rem; }
+              p { margin: 6px 0 0; color: #68766d; font-size: .92rem; }
+              @keyframes spin { to { transform: rotate(360deg); } }
+              @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+            </style>
+          </head>
+          <body>
+            <main role="status" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <div>
+                <h1>Preparing your ${language} PDF</h1>
+                <p>The server may take a little while to wake up. Please wait; your document will open here automatically.</p>
+              </div>
+            </main>
+          </body>
+        </html>`);
+      pdfWindow.document.close();
       const response = await api.get(`/firms/${firmId}/${bangla ? "pdf-bn" : "pdf"}`, { responseType: "blob" });
       const pdfUrl = URL.createObjectURL(response.data);
       pdfWindow.location.href = pdfUrl;
@@ -296,6 +329,8 @@ export default function Home() {
     } catch {
       pdfWindow.close();
       setPdfError("Unable to load the firm PDF. Please try again.");
+    } finally {
+      setPdfLoading("");
     }
   };
 
@@ -488,6 +523,18 @@ export default function Home() {
         {firms.length > 0 && (
           <section className="home-content" style={{ marginTop: "24px" }}>
             <span className="home-content-title">My Plots</span>
+            {pdfLoading && (
+              <div className="home-pdf-loading" role="status" aria-live="polite">
+                <span className="home-pdf-spinner" aria-hidden="true" />
+                <div>
+                  <strong>Preparing your {pdfLoading} PDF</strong>
+                  <span>
+                    The server may take a little while to wake up. Please wait;
+                    your document will open automatically.
+                  </span>
+                </div>
+              </div>
+            )}
             {pdfError && <p role="alert" className="home-pdf-error">{pdfError}</p>}
             <div style={{ overflowX: "auto" }}>
               <table>
@@ -526,6 +573,7 @@ export default function Home() {
                         </button>
                         <button
                           onClick={() => openFirmPdf(f._id)}
+                          disabled={Boolean(pdfLoading)}
                           style={{
                             padding: "4px 8px",
                             background: "var(--hm-navy)",
@@ -540,6 +588,7 @@ export default function Home() {
                         </button>
                         <button
                           onClick={() => openFirmPdf(f._id)}
+                          disabled={Boolean(pdfLoading)}
                           style={{
                             padding: "4px 8px",
                             background: "var(--hm-green-dark)",
@@ -554,6 +603,7 @@ export default function Home() {
                         </button>
                         <button
                           onClick={() => openFirmPdf(f._id, true)}
+                          disabled={Boolean(pdfLoading)}
                           style={{
                             padding: "4px 8px",
                             background: "var(--hm-gold-dark)",

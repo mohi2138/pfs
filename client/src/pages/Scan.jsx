@@ -112,25 +112,39 @@ const formatDate = (iso) => {
 
 export default function Scan() {
   const { code } = useParams();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const [response, setResponse] = useState({ code: null, data: null, error: "" });
+  const [slowCode, setSlowCode] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
+    const slowTimer = window.setTimeout(() => {
+      if (!cancelled) setSlowCode(code);
+    }, 30000);
+
+    // Keep the request open through Render cold starts; zero disables Axios' timeout.
     axios
-      .get(`${API_BASE}/public/shipments/${encodeURIComponent(code)}`)
-      .then((res) => !cancelled && setData(res.data))
+      .get(`${API_BASE}/public/shipments/${encodeURIComponent(code)}`, { timeout: 0 })
+      .then((res) => {
+        window.clearTimeout(slowTimer);
+        if (!cancelled) setResponse({ code, data: res.data, error: "" });
+      })
       .catch((err) => {
+        window.clearTimeout(slowTimer);
         if (cancelled) return;
-        if (err.response?.status === 404) setError("This label was not found. Check the code printed on the package.");
-        else if (err.response?.status === 429) setError("Too many requests. Please wait a minute and try again.");
-        else setError("Unable to load this label. The server may be waking up — please try again in a moment.");
+        let message = "Unable to load this label. The server may be waking up — please try again in a moment.";
+        if (err.response?.status === 404) message = "This label was not found. Check the code printed on the package.";
+        else if (err.response?.status === 429) message = "Too many requests. Please wait a minute and try again.";
+        setResponse({ code, data: null, error: message });
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(slowTimer);
     };
   }, [code]);
 
+  const data = response.code === code ? response.data : null;
+  const error = response.code === code ? response.error : "";
+  const isSlow = slowCode === code;
   const plot = data?.plot || {};
   const sections = [];
   firstCards.forEach((card, i) => {
@@ -176,9 +190,9 @@ export default function Scan() {
             <div>
               <strong>Gathering your farm records</strong>
               <p>
-                We’re connecting to the traceability service. If the server is
-                waking up, this may take up to 30 seconds. Please keep this page
-                open.
+                {isSlow
+                  ? "The server is taking longer than usual to respond. Please keep this page open; we’re still waiting for your records."
+                  : "We’re connecting to the traceability service. If the server is waking up, this may take around 30 seconds. Please keep this page open."}
               </p>
             </div>
           </div>

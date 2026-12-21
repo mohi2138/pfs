@@ -15,6 +15,7 @@ import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { v2 as cloudinary } from "cloudinary";
 import PDFDocument from "pdfkit";
+import { renderEnglishFirmPdf } from "./firmPdf.js";
 import { renderBanglaFirmPdf } from "./firmPdfBn.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -576,176 +577,32 @@ app.get("/firms/:id/pdf", requireAuth, async (req, res) => {
   try {
     const firm = await Firm.findOne({ _id: req.params.id, user: req.userId });
     if (!firm) return res.status(404).send("Not found");
+    const user = await User.findById(req.userId);
+
+    const doc = new PDFDocument({
+      size: "A4",
+      margins: { top: 40, left: 40, right: 40, bottom: 10 },
+      bufferPages: true,
+      info: { Title: `Producer Register - Plot ${firm.plotNumber || ""}` },
+    });
+    const chunks = [];
+    doc.on("data", (chunk) => chunks.push(chunk));
+    const finished = new Promise((resolve, reject) => {
+      doc.on("end", resolve);
+      doc.on("error", reject);
+    });
+    await renderEnglishFirmPdf(doc, { firm: firm.toObject(), user: user ? user.toObject() : null });
+    doc.end();
+    await finished;
 
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="firm-${firm._id}.pdf"`);
-
-    const doc = new PDFDocument({ margin: 40, size: "A4" });
-    doc.pipe(res);
-
-    doc.fontSize(20).fillColor("#1f2a6b").text(firm.plotNumber ? `Plot ${firm.plotNumber} - Firm Record` : "Firm Record", { align: "center" });
-    doc.moveDown(0.5);
-    doc.fontSize(10).fillColor("#8a8170").text(`Generated: ${new Date().toLocaleString()}`, { align: "center" });
-    doc.moveDown();
-
-    const PAGE_BOTTOM = 760;
-    const col1X = 40;
-    const col2X = 218;
-    const col1W = 170;
-    const col2W = 337;
-    const tableWidth = col2X + col2W - col1X;
-    const headerHeight = 20;
-
-    const drawHeader = (y) => {
-      doc.rect(col1X, y, tableWidth, headerHeight).fillAndStroke("#1f2a6b", "#1f2a6b");
-      doc.fillColor("#fff").fontSize(10).font("Helvetica-Bold");
-      doc.text("Field", col1X + 6, y + 5, { width: col1W - 12 });
-      doc.text("Value", col2X + 6, y + 5, { width: col2W - 12 });
-    };
-
-    const drawTable = (title, rows) => {
-      const filtered = rows.filter(([, v]) => v !== undefined && v !== null && v !== "");
-      if (filtered.length === 0) return;
-
-      if (doc.y > 700) doc.addPage();
-
-      doc.fontSize(14).fillColor("#1f2a6b").text(title, { underline: true });
-      doc.moveDown(0.4);
-
-      let y = doc.y;
-      drawHeader(y);
-      y += headerHeight;
-      filtered.forEach(([k, v], i) => {
-        const label = String(k);
-        const value = typeof v === "object" ? JSON.stringify(v) : String(v);
-        doc.font("Helvetica-Bold").fontSize(9);
-        const labelHeight = doc.heightOfString(label, { width: col1W - 12 });
-        doc.font("Helvetica").fontSize(9);
-        const valueHeight = doc.heightOfString(value, { width: col2W - 12 });
-        const rowHeight = Math.max(18, labelHeight + 8, valueHeight + 8);
-
-        if (y + rowHeight > PAGE_BOTTOM) {
-          doc.addPage();
-          y = 40;
-          drawHeader(y);
-          y += headerHeight;
-        }
-        const bg = i % 2 === 0 ? "#f7f3e8" : "#ffffff";
-        doc.rect(col1X, y, tableWidth, rowHeight).fillAndStroke(bg, "#d8ccb0");
-        doc.fillColor("#1f2a6b").font("Helvetica-Bold").fontSize(9);
-        doc.text(label, col1X + 6, y + 4, { width: col1W - 12 });
-        doc.fillColor("#000").font("Helvetica").fontSize(9);
-        doc.text(value, col2X + 6, y + 4, { width: col2W - 12 });
-        y += rowHeight;
-      });
-      doc.y = y + 10;
-      doc.moveDown(0.6);
-    };
-
-    drawTable("Firm History & Management", [
-      ["Firm Line Number", firm.firmLineNumber],
-      ["Firm Mouza", firm.firmMouza],
-      ["Union", firm.union],
-      ["Upzilla", firm.upzilla],
-      ["District", firm.district],
-      ["Firm Boundary (East)", firm.firmBoundary?.east],
-      ["Firm Boundary (West)", firm.firmBoundary?.west],
-      ["Firm Boundary (North)", firm.firmBoundary?.north],
-      ["Firm Boundary (South)", firm.firmBoundary?.south],
-      ["Nearby Firms Description", firm.nearbyFirmsDescription],
-      ["Hazardous Installations Nearby", firm.nearbyHazardous],
-      ["FMP or ICS", firm.fmpOrIcs],
-      ["Firm Establishment Year", firm.firmEstablishmentYear],
-      ["Firm Ownership", firm.firmOwnership],
-      ["Land Area (Decimals)", firm.landAreaDecimals],
-      ["Soil Type", firm.soilType],
-      ["Production Type", firm.productionType],
-      ["Crops Produced", firm.cropsProduced],
-      ["Number of Trees/Gardens", firm.numberOfTreesOrGardens],
-    ]);
-
-    drawTable("Soil Testing Info", [
-      ["Soil Nutrients - Status", firm.soilNutrients?.status],
-      ["Soil Nutrients - Test Date", firm.soilNutrients?.testDate],
-      ["Soil Nutrients - Tested By", firm.soilNutrients?.testedBy],
-      ["Soil Nutrients - Testing Fee", firm.soilNutrients?.testingFee],
-      ["Soil Nutrients - Other Measures", firm.soilNutrients?.otherMeasures],
-      ["pH Test - Status", firm.phTest?.status],
-      ["pH Test - Test Date", firm.phTest?.testDate],
-      ["pH Test - Tested By", firm.phTest?.testedBy],
-      ["pH Test - Testing Fee", firm.phTest?.testingFee],
-      ["pH Test - Other Measures", firm.phTest?.otherMeasures],
-      ["Soil Salinity - Status", firm.soilSalinity?.status],
-      ["Soil Salinity - Test Date", firm.soilSalinity?.testDate],
-      ["Soil Salinity - Tested By", firm.soilSalinity?.testedBy],
-      ["Soil Salinity - Testing Fee", firm.soilSalinity?.testingFee],
-      ["Soil Salinity - Other Measures", firm.soilSalinity?.otherMeasures],
-    ]);
-
-    drawTable("Plantation & Sowing Equipment", [
-      ["Purchased Seed Qty", firm.purchasedSeedQty],
-      ["Seller Name", firm.sellerName],
-      ["Seller Address", firm.sellerAddress],
-      ["Purchase Date", firm.purchaseDate],
-      ["Price", firm.price],
-      ["Variety Name", firm.varietyName],
-      ["Germination Rate", firm.germinationRate],
-      ["Purity Rate", firm.purityRate],
-      ["Healthy Status", firm.healthyStatus],
-      ["Sower Name", firm.sowerName],
-      ["Sowing Date", firm.sowingDate],
-      ["Sowing Distance", firm.sowingDistance],
-      ["Seed Needed per Decimal", firm.seedNeededPerDecimal],
-      ["Suggestor Name", firm.suggestorName],
-    ]);
-
-    const formatPdfLabel = (key) =>
-      key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
-    const flattenPdfSection = (value, label, rows) => {
-      if (value === undefined || value === null || value === "") return;
-      if (Array.isArray(value)) {
-        value.forEach((item, index) => flattenPdfSection(item, `${label} ${index + 1}`, rows));
-        return;
-      }
-      if (typeof value === "object") {
-        Object.entries(value).forEach(([key, item]) =>
-          flattenPdfSection(item, `${label} — ${formatPdfLabel(key)}`, rows),
-        );
-        return;
-      }
-      rows.push([label, String(value)]);
-    };
-    const additionalSections = [
-      ["Soil Risk Identification", firm.soilMore],
-      ["GMO Products", firm.gmo],
-      ["Fertilizer (Chemical / Organic)", firm.fertilizer],
-      ["Irrigation / Water", firm.irrigation],
-      ["Agrochemicals / Pesticides", firm.agrochemicals],
-      ["Other Intercultural Operations", firm.intercultural],
-      ["Harvesting & Post-harvest Handling", firm.harvestStorage],
-      ["Worker Health Care", firm.workerHealth],
-      ["Traceability", firm.traceability],
-      ["Producer / Farmer Training", firm.training],
-      ["Other Farm Information", firm.otherFarmInfo],
-      ["Crop Harvest & Post-harvest Management", firm.harvestMgmt],
-      ["Other Risk Identification", firm.otherRisk],
-      ["Previous 2 Years' Production Info", firm.previousYears],
-      ["Input Purchase & Stock", firm.inputStock],
-      ["Farm Inspection", firm.farmInspection],
-      ["Other Information", firm.otherInfo],
-    ];
-    additionalSections.forEach(([title, section]) => {
-      const rows = [];
-      flattenPdfSection(section, title, rows);
-      drawTable(title, rows);
-    });
-
-    doc.end();
+    res.setHeader("Content-Disposition", `inline; filename="plot-${firm.plotNumber || firm._id}-english.pdf"`);
+    res.send(Buffer.concat(chunks));
   } catch (err) {
-    res.status(500).send(err.message);
+    console.error("English PDF failed:", err.message);
+    res.status(500).send("Unable to create the English PDF.");
   }
 });
-
 // Bangla version of the firm PDF (official Producer Register layout)
 app.get("/firms/:id/pdf-bn", requireAuth, async (req, res) => {
   try {
