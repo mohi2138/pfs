@@ -214,11 +214,21 @@ export default function Scan() {
 
             <section className="sc-summary">
               <div className="sc-sectiontitle">Producer</div>
-              <div className="sc-grid">
-                <div className="sc-field"><div className="sc-label">Name</div><div className="sc-value">{data.producer?.name}</div></div>
-                <div className="sc-field"><div className="sc-label">Group</div><div className="sc-value">{data.producer?.groupName}</div></div>
-                <div className="sc-field"><div className="sc-label">Address</div><div className="sc-value">{data.producer?.address}</div></div>
-                <div className="sc-field"><div className="sc-label">Mobile</div><div className="sc-value">{data.producer?.mobile}</div></div>
+              <div className={`sc-producer-details${data.producer?.farmerPhoto ? " has-photo" : ""}`}>
+                {data.producer?.farmerPhoto && (
+                  <img
+                    className="sc-farmer-photo"
+                    src={data.producer.farmerPhoto}
+                    alt={`${data.producer.name || "Farmer"} portrait`}
+                  />
+                )}
+                <div className="sc-grid">
+                  <div className="sc-field"><div className="sc-label">Name</div><div className="sc-value">{data.producer?.name}</div></div>
+                  {data.producer?.farmerId && <div className="sc-field"><div className="sc-label">Farmer ID</div><div className="sc-value">{data.producer.farmerId}</div></div>}
+                  <div className="sc-field"><div className="sc-label">Group</div><div className="sc-value">{data.producer?.groupName}</div></div>
+                  <div className="sc-field"><div className="sc-label">Address</div><div className="sc-value">{data.producer?.address}</div></div>
+                  <div className="sc-field"><div className="sc-label">Mobile</div><div className="sc-value">{data.producer?.mobile}</div></div>
+                </div>
               </div>
             </section>
 

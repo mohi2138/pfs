@@ -17,6 +17,9 @@
 @media (prefers-reduced-motion: reduce) { .sc-spinner { animation: none; } }
 .sc-error { margin: 16px 20px; padding: 12px; border-radius: 10px; background: #fdecec; color: var(--sc-red); border: 1px solid #f5c2c2; }
 .sc-summary { margin: 12px 14px 0; padding: 14px; background: var(--sc-paper); border: 1px solid var(--sc-line); border-radius: 12px; }
+.sc-producer-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: center; }
+.sc-producer-details.has-photo { grid-template-columns: 104px minmax(0, 1fr); }
+.sc-farmer-photo { width: 96px; height: 96px; object-fit: cover; border: 3px solid #cfe2d4; border-radius: 50%; }
 .sc-crop { font-size: 1.5rem; font-weight: 800; color: var(--sc-navy); margin-bottom: 8px; }
 .sc-sectiontitle { font-weight: 700; color: var(--sc-navy); margin-bottom: 8px; }
 .sc-pad { margin: 18px 20px 8px; }
@@ -40,3 +43,4 @@
 .sc-tablewrap th, .sc-tablewrap td { padding: 6px 8px; border-bottom: 1px solid var(--sc-line); text-align: left; vertical-align: top; }
 .sc-tablewrap th { background: #f1ede1; font-weight: 600; }
 .sc-image { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--sc-line); }
+@media (max-width: 520px) { .sc-producer-details.has-photo { grid-template-columns: 1fr; } }

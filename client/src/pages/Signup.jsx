@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api.js";
 import "./Signup.css";
@@ -33,10 +33,14 @@ export default function Signup() {
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [sameAddress, setSameAddress] = useState(false);
+  const [farmerPhoto, setFarmerPhoto] = useState(null);
+  const [farmerPhotoPreview, setFarmerPhotoPreview] = useState("");
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
+  const farmerPhotoPreviewRef = useRef("");
   const [form, setForm] = useState({
     name: "",
+    farmerId: "",
     groupName: "",
     fatherName: "",
     motherName: "",
@@ -48,6 +52,10 @@ export default function Signup() {
     permanentAddress: { ...emptyAddress },
     presentAddress: { ...emptyAddress },
   });
+
+  useEffect(() => () => {
+    if (farmerPhotoPreviewRef.current) URL.revokeObjectURL(farmerPhotoPreviewRef.current);
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -80,6 +88,27 @@ export default function Signup() {
     }
   };
 
+  const handleFarmerPhotoChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setError("Choose a JPG, PNG, or WebP photo.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Farmer photo must be 5 MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+    if (farmerPhotoPreviewRef.current) URL.revokeObjectURL(farmerPhotoPreviewRef.current);
+    const preview = URL.createObjectURL(file);
+    farmerPhotoPreviewRef.current = preview;
+    setFarmerPhoto(file);
+    setFarmerPhotoPreview(preview);
+    setError("");
+  };
+
   const handleNext = (e) => {
     e.preventDefault();
     const formElement = e.currentTarget;
@@ -98,7 +127,16 @@ export default function Signup() {
     try {
       const payload = { ...form };
       delete payload.confirmPassword;
-      await api.post("/users", payload);
+      if (farmerPhoto) {
+        const formData = new FormData();
+        Object.entries(payload).forEach(([key, value]) => {
+          formData.append(key, typeof value === "object" ? JSON.stringify(value) : value);
+        });
+        formData.append("farmerPhoto", farmerPhoto);
+        await api.post("/users", formData);
+      } else {
+        await api.post("/users", payload);
+      }
       setSuccess(true);
     } catch (err) {
       setError(err.response?.data?.message || "Registration failed. Please try again.");
@@ -181,9 +219,17 @@ export default function Signup() {
                     <span className="signup-section-title">Personal information</span>
                     <div className="signup-grid">
                       <Field name="name" label="Full name" autoComplete="name" value={form.name} onChange={handleChange} />
+                      <Field name="farmerId" label="Farmer ID" value={form.farmerId} onChange={handleChange} maxLength={100} />
                       <Field name="groupName" label="Group name" value={form.groupName} onChange={handleChange} />
                       <Field name="fatherName" label="Father’s name" value={form.fatherName} onChange={handleChange} />
                       <Field name="motherName" label="Mother’s name" value={form.motherName} onChange={handleChange} />
+                    </div>
+                    <div className="signup-photo-upload">
+                      <label htmlFor="farmer-photo">Farmer photo <span>(optional, JPG/PNG/WebP, up to 5 MB)</span></label>
+                      <input id="farmer-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFarmerPhotoChange} />
+                      {farmerPhotoPreview && (
+                        <img className="signup-photo-preview" src={farmerPhotoPreview} alt="Farmer photo preview" />
+                      )}
                     </div>
                   </section>
                 )}
@@ -281,12 +327,15 @@ export default function Signup() {
                 <p>Check that everything is correct before creating your account.</p>
                 <dl>
                   <div><dt>Name</dt><dd>{form.name}</dd></div>
+                  <div><dt>Farmer ID</dt><dd>{form.farmerId}</dd></div>
                   <div><dt>Group</dt><dd>{form.groupName}</dd></div>
                   <div><dt>Mobile</dt><dd>{form.mobile}</dd></div>
                   <div><dt>Email</dt><dd>{form.email}</dd></div>
                   <div><dt>Permanent address</dt><dd>{Object.values(form.permanentAddress).filter(Boolean).join(", ")}</dd></div>
                   <div><dt>Present address</dt><dd>{Object.values(form.presentAddress).filter(Boolean).join(", ")}</dd></div>
+                  <div><dt>Farmer photo</dt><dd>{farmerPhoto ? farmerPhoto.name : "Not provided"}</dd></div>
                 </dl>
+                {farmerPhotoPreview && <img className="signup-photo-preview signup-review-photo" src={farmerPhotoPreview} alt="Farmer photo preview" />}
                 {error && <p className="auth-message auth-message--error" role="alert">{error}</p>}
                 <div className="signup-step-actions">
                   <button type="button" className="signup-back-btn" onClick={() => { setError(""); setStep(2); }}>Edit details</button>

@@ -147,6 +147,18 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+const uploadFarmerPhoto = (req, res, next) => {
+  upload.single("farmerPhoto")(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError) {
+      const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+      return res.status(status).json({
+        message: status === 413 ? "Farmer photo must be 5 MB or smaller" : "Unable to process farmer photo",
+      });
+    }
+    next(error);
+  });
+};
 
 const smtpConfigured = Boolean(
   process.env.SMTP_HOST &&
@@ -194,10 +206,10 @@ const sendMail = async ({ to, subject, text, html }) => {
   await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, text, html });
 };
 
-const uploadToCloudinary = (buffer) =>
+const uploadToCloudinary = (buffer, folder = "partner/firms", resourceType = "auto") =>
   new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { folder: "partner/firms", resource_type: "auto" },
+      { folder, resource_type: resourceType },
       (error, result) => (error ? reject(error) : resolve(result)),
     );
     stream.end(buffer);
@@ -237,19 +249,47 @@ const nextPlotNumber = async (userId) => {
   return (last?.plotNumber || 0) + 1;
 };
 
-app.post("/users", async (req, res) => {
+app.post("/users", uploadFarmerPhoto, async (req, res) => {
   try {
     if (typeof req.body.password !== "string" || req.body.password.length < 8) {
       return res.status(400).json({ message: "Password must be at least 8 characters" });
     }
+    const farmerId = String(req.body.farmerId || "").trim();
+    if (!farmerId) return res.status(400).json({ message: "Farmer ID is required" });
+    if (farmerId.length > 100) return res.status(400).json({ message: "Farmer ID must be 100 characters or fewer" });
+    if (req.file && !["image/jpeg", "image/png", "image/webp"].includes(req.file.mimetype)) {
+      return res.status(400).json({ message: "Farmer photo must be a JPG, PNG, or WebP image" });
+    }
+
+    const parseAddress = (address) => {
+      if (typeof address !== "string") return address;
+      try {
+        return JSON.parse(address);
+      } catch {
+        return null;
+      }
+    };
+    const permanentAddress = parseAddress(req.body.permanentAddress);
+    const presentAddress = parseAddress(req.body.presentAddress);
+    if (!permanentAddress || !presentAddress) {
+      return res.status(400).json({ message: "Enter valid permanent and present addresses" });
+    }
+
     const hashedPassword = await bcrypt.hash(req.body.password, 10);
+    let farmerPhoto;
+    if (req.file) {
+      const result = await uploadToCloudinary(req.file.buffer, "partner/farmers", "image");
+      farmerPhoto = result.secure_url;
+    }
     const user = await User.create({
       name: req.body.name,
+      farmerId,
+      farmerPhoto,
       groupName: req.body.groupName,
       fatherName: req.body.fatherName,
       motherName: req.body.motherName,
-      permanentAddress: req.body.permanentAddress,
-      presentAddress: req.body.presentAddress,
+      permanentAddress,
+      presentAddress,
       mobile: req.body.mobile,
       email: req.body.email,
       website: req.body.website,
@@ -257,7 +297,10 @@ app.post("/users", async (req, res) => {
     });
     res.status(201).json({ id: user._id, name: user.name, email: user.email });
   } catch (error) {
-    if (error.code === 11000) {
+    if (error.code === 11000 && (error.keyPattern?.farmerId || error.keyValue?.farmerId)) {
+      return res.status(409).json({ message: "This Farmer ID is already registered" });
+    }
+    if (error.code === 11000 && (error.keyPattern?.email || error.keyValue?.email)) {
       return res.status(409).json({ message: "An account with this email already exists" });
     }
     res.status(error.name === "ValidationError" ? 400 : 500).json({ message: error.message });
@@ -675,6 +718,8 @@ app.post("/shipments", requireAuth, async (req, res) => {
 
     const producer = {
       name: user.name,
+      farmerId: user.farmerId,
+      farmerPhoto: user.farmerPhoto,
       groupName: user.groupName,
       address: formatAddress(user.presentAddress),
       mobile: user.mobile,
@@ -753,8 +798,14 @@ app.get("/public/shipments/:code", scanRateLimit, async (req, res) => {
   try {
     const code = String(req.params.code || "").trim().toUpperCase();
     if (!/^PRT-[A-Z0-9]{8}$/.test(code)) return res.status(404).json({ message: "Label not found." });
-    const shipment = await Shipment.findOne({ code }).select("-user -firm -__v").lean();
+    const shipment = await Shipment.findOne({ code }).select("-firm -__v").lean();
     if (!shipment) return res.status(404).json({ message: "Label not found." });
+    const producer = await User.findById(shipment.user).select("farmerId farmerPhoto").lean();
+    shipment.producer = {
+      ...shipment.producer,
+      farmerId: shipment.producer?.farmerId || producer?.farmerId,
+      farmerPhoto: shipment.producer?.farmerPhoto || producer?.farmerPhoto,
+    };
     ["_id", "user", "firm", "__v"].forEach((key) => delete shipment[key]);
     if (shipment.plot) ["user", "__v"].forEach((key) => delete shipment.plot[key]);
     res.json(shipment);

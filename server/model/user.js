@@ -13,6 +13,8 @@ const addressSchema = new mongoose.Schema(
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
+    farmerId: { type: String, unique: true, sparse: true, trim: true },
+    farmerPhoto: { type: String, trim: true },
     groupName: { type: String, required: true },
     fatherName: { type: String, required: true },
     motherName: { type: String, required: true },

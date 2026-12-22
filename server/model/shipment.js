@@ -14,6 +14,8 @@ const shipmentSchema = new mongoose.Schema(
     harvestDate: { type: String, required: true }, // YYYY-MM-DD
     producer: {
       name: String,
+      farmerId: String,
+      farmerPhoto: String,
       groupName: String,
       address: String,
       mobile: String,
