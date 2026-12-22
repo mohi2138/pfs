@@ -12,11 +12,15 @@ import Shipment from "./model/shipment.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
+import mongoose from "mongoose";
 import nodemailer from "nodemailer";
 import { v2 as cloudinary } from "cloudinary";
 import PDFDocument from "pdfkit";
 import { renderEnglishFirmPdf } from "./firmPdf.js";
 import { renderBanglaFirmPdf } from "./firmPdfBn.js";
+import Inspector from "./model/inspector.js";
+import InspectionNote from "./model/inspectionNote.js";
+import { gapFilterQuery, getPlotGaps, validGapFilters } from "./inspectorGaps.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -136,12 +140,44 @@ const requireAuth = (req, res, next) => {
     if (typeof payload !== "object" || !payload.id) {
       return res.status(401).json({ message: "Invalid or expired session" });
     }
+    if (payload.role && payload.role !== "farmer") {
+      return res.status(403).json({ message: "Farmer access required" });
+    }
     req.userId = payload.id;
     next();
   } catch {
     return res.status(401).json({ message: "Invalid or expired session" });
   }
 };
+
+const requireInspector = async (req, res, next) => {
+  const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
+  if (!token) return res.status(401).json({ message: "Inspector authentication required" });
+
+  let payload;
+  try {
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({ message: "Invalid or expired inspector session" });
+  }
+  if (typeof payload !== "object" || !payload.id || payload.role !== "inspector") {
+    return res.status(403).json({ message: "Inspector access required" });
+  }
+
+  try {
+    const inspector = await Inspector.findById(payload.id).select("name email active").lean();
+    if (!inspector || !inspector.active) {
+      return res.status(401).json({ message: "Inspector account is inactive or no longer exists" });
+    }
+    req.inspector = inspector;
+    next();
+  } catch (error) {
+    console.error("Inspector authentication failed:", error.message);
+    res.status(500).json({ message: "Unable to verify inspector access" });
+  }
+};
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -398,10 +434,206 @@ app.post("/login", async (req, res) => {
     if (!user) return res.status(401).json({ message: "Invalid credentials" });
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(401).json({ message: "Invalid credentials" });
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
+    const token = jwt.sign({ id: user._id, role: "farmer" }, process.env.JWT_SECRET, { expiresIn: "1d" });
     res.json({ token, user: { id: user._id, name: user.name, email: user.email } });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+const inspectorLoginFailures = new Map();
+const INSPECTOR_LOGIN_LIMIT = 10;
+const INSPECTOR_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+setInterval(() => {
+  const now = Date.now();
+  inspectorLoginFailures.forEach((attempts, ip) => {
+    if (attempts.expiresAt <= now) inspectorLoginFailures.delete(ip);
+  });
+}, INSPECTOR_LOGIN_WINDOW_MS).unref();
+
+app.post("/inspector/login", async (req, res) => {
+  try {
+    const now = Date.now();
+    const attempts = inspectorLoginFailures.get(req.ip);
+    if (attempts && attempts.expiresAt > now && attempts.count >= INSPECTOR_LOGIN_LIMIT) {
+      res.setHeader("Retry-After", String(Math.ceil((attempts.expiresAt - now) / 1000)));
+      return res.status(429).json({ message: "Too many sign-in attempts. Please wait before trying again." });
+    }
+
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = req.body?.password;
+    if (!email || typeof password !== "string") {
+      return res.status(401).json({ message: "Invalid inspector credentials" });
+    }
+
+    const inspector = await Inspector.findOne({ email }).select("+password");
+    if (!inspector || !inspector.active || !(await bcrypt.compare(password, inspector.password))) {
+      const current = attempts && attempts.expiresAt > now
+        ? attempts
+        : { count: 0, expiresAt: now + INSPECTOR_LOGIN_WINDOW_MS };
+      current.count += 1;
+      inspectorLoginFailures.set(req.ip, current);
+      return res.status(401).json({ message: "Invalid inspector credentials" });
+    }
+
+    inspectorLoginFailures.delete(req.ip);
+    const token = jwt.sign(
+      { id: inspector._id, role: "inspector" },
+      process.env.JWT_SECRET,
+      { expiresIn: "8h" },
+    );
+    res.json({
+      token,
+      inspector: { id: inspector._id, name: inspector.name, email: inspector.email },
+    });
+  } catch (error) {
+    console.error("Inspector login failed:", error.message);
+    res.status(500).json({ message: "Unable to sign in as inspector" });
+  }
+});
+
+app.get("/inspector/me", requireInspector, (req, res) => {
+  res.json({
+    inspector: {
+      id: req.inspector._id,
+      name: req.inspector.name,
+      email: req.inspector.email,
+    },
+  });
+});
+
+app.get("/inspector/farmers", requireInspector, async (req, res) => {
+  try {
+    const gap = String(req.query.gap || "all");
+    const search = String(req.query.farmerId || "").trim();
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+    if (!validGapFilters.has(gap)) {
+      return res.status(400).json({ message: "Choose a valid farmer gap filter." });
+    }
+    if (search.length > 100) {
+      return res.status(400).json({ message: "Farmer ID search must be 100 characters or fewer." });
+    }
+
+    const farmerQuery = {};
+    if (search) farmerQuery.farmerId = { $regex: escapeRegex(search), $options: "i" };
+    if (gap !== "all") {
+      farmerQuery._id = { $in: await Firm.find(gapFilterQuery(gap)).distinct("user") };
+    }
+
+    const [total, farmers] = await Promise.all([
+      User.countDocuments(farmerQuery),
+      User.find(farmerQuery)
+        .select("name farmerId farmerPhoto groupName mobile email presentAddress createdAt")
+        .sort({ farmerId: 1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+    ]);
+
+    const farmerIds = farmers.map((farmer) => farmer._id);
+    const plots = farmerIds.length
+      ? await Firm.find({ user: { $in: farmerIds } })
+          .select("user soilNutrients phTest soilSalinity agrochemicals")
+          .lean()
+      : [];
+    const stats = new Map(farmers.map((farmer) => [
+      String(farmer._id),
+      { plotCount: 0, gapCounts: { "missing-soil-test": 0, "phi-review": 0 } },
+    ]));
+    plots.forEach((plot) => {
+      const summary = stats.get(String(plot.user));
+      if (!summary) return;
+      summary.plotCount += 1;
+      getPlotGaps(plot).forEach(({ code }) => {
+        summary.gapCounts[code] += 1;
+      });
+    });
+
+    res.json({
+      farmers: farmers.map((farmer) => ({
+        ...farmer,
+        ...stats.get(String(farmer._id)),
+      })),
+      page,
+      limit,
+      total,
+    });
+  } catch (error) {
+    console.error("Inspector farmer search failed:", error.message);
+    res.status(500).json({ message: "Unable to search farmer records" });
+  }
+});
+
+app.get("/inspector/farmers/:farmerRecordId/plots", requireInspector, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.farmerRecordId)) {
+      return res.status(400).json({ message: "Invalid farmer record ID." });
+    }
+    const farmer = await User.findById(req.params.farmerRecordId)
+      .select("name farmerId farmerPhoto groupName fatherName motherName mobile email website permanentAddress presentAddress createdAt")
+      .lean();
+    if (!farmer) return res.status(404).json({ message: "Farmer record not found." });
+    const plots = await Firm.find({ user: farmer._id }).sort({ plotNumber: 1, createdAt: 1 }).lean();
+    res.json({
+      farmer,
+      plots: plots.map((plot) => {
+        const gaps = getPlotGaps(plot);
+        delete plot.user;
+        delete plot.__v;
+        return { ...plot, gaps };
+      }),
+    });
+  } catch (error) {
+    console.error("Inspector farmer details failed:", error.message);
+    res.status(500).json({ message: "Unable to load farmer records" });
+  }
+});
+
+app.get("/inspector/plots/:plotId/notes", requireInspector, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.plotId)) {
+      return res.status(400).json({ message: "Invalid plot ID." });
+    }
+    const plot = await Firm.findById(req.params.plotId).select("_id").lean();
+    if (!plot) return res.status(404).json({ message: "Plot not found." });
+
+    const notes = await InspectionNote.find({ plot: plot._id })
+      .populate("inspector", "name email")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ notes });
+  } catch (error) {
+    console.error("Inspector notes could not be loaded:", error.message);
+    res.status(500).json({ message: "Unable to load inspection notes" });
+  }
+});
+
+app.post("/inspector/plots/:plotId/notes", requireInspector, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.plotId)) {
+      return res.status(400).json({ message: "Invalid plot ID." });
+    }
+    const noteText = typeof req.body?.note === "string" ? req.body.note.trim() : "";
+    if (!noteText) return res.status(400).json({ message: "Inspection note is required." });
+    if (noteText.length > 5000) {
+      return res.status(400).json({ message: "Inspection notes must be 5,000 characters or fewer." });
+    }
+
+    const plot = await Firm.findById(req.params.plotId).select("_id user").lean();
+    if (!plot) return res.status(404).json({ message: "Plot not found." });
+    const note = await InspectionNote.create({
+      farmer: plot.user,
+      plot: plot._id,
+      inspector: req.inspector._id,
+      note: noteText,
+    });
+    await note.populate("inspector", "name email");
+    res.status(201).json({ note });
+  } catch (error) {
+    console.error("Inspector note could not be saved:", error.message);
+    res.status(500).json({ message: "Unable to save inspection note" });
   }
 });
 

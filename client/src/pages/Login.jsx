@@ -164,6 +164,9 @@ export default function Login() {
             <p className="login-switch">
               Don’t have an account? <Link to="/signup">Create account</Link>
             </p>
+            <p className="login-switch">
+              Authorized officer? <Link to="/inspector/login">Inspector sign in</Link>
+            </p>
           </form>
         )}
 
