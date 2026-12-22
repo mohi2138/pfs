@@ -17,6 +17,7 @@ import nodemailer from "nodemailer";
 import { v2 as cloudinary } from "cloudinary";
 import PDFDocument from "pdfkit";
 import { renderEnglishFirmPdf } from "./firmPdf.js";
+import { computeSafety } from "./safety.js";
 import { renderBanglaFirmPdf } from "./firmPdfBn.js";
 import Inspector from "./model/inspector.js";
 import InspectionNote from "./model/inspectionNote.js";
@@ -130,6 +131,9 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json());
+
+// Tiny, database-free URL for uptime monitors / warm-up checks
+app.get("/health", (req, res) => res.json({ ok: true }));
 
 const requireAuth = (req, res, next) => {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
@@ -922,6 +926,42 @@ const todayInDhaka = () => new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString
 const formatAddress = (address = {}) =>
   [address.village, address.postOffice, address.upzilla, address.district].filter(Boolean).join(", ");
 
+// ---- mass balance: kg labelled for a crop must never exceed kg harvested (Harvest Management card) ----
+const cropKey = (name) => String(name || "").trim().toLowerCase();
+const toKg = (value) => Number(String(value ?? "").replace(/[^\d.]/g, "")) || 0;
+const round2 = (value) => Math.round(value * 100) / 100;
+
+const cropBalances = async (firm) => {
+  const harvested = new Map(); // key -> { crop, harvestedKg }
+  (firm.harvestMgmt?.crops || []).forEach((row) => {
+    const key = cropKey(row?.crop);
+    if (!key) return;
+    const entry = harvested.get(key) || { crop: String(row.crop).trim(), harvestedKg: 0 };
+    entry.harvestedKg += toKg(row.yieldKg);
+    harvested.set(key, entry);
+  });
+  // cancelled labels free their kg again; active and recalled labels stay counted
+  const labels = await Shipment.find({ firm: firm._id, status: { $ne: "cancelled" } }).select("crop quantityKg").lean();
+  const labelled = new Map();
+  labels.forEach((label) => labelled.set(cropKey(label.crop), (labelled.get(cropKey(label.crop)) || 0) + label.quantityKg));
+  return [...harvested.entries()].map(([key, entry]) => ({
+    crop: entry.crop,
+    harvestedKg: round2(entry.harvestedKg),
+    labelledKg: round2(labelled.get(key) || 0),
+    availableKg: round2(Math.max(0, entry.harvestedKg - (labelled.get(key) || 0))),
+  }));
+};
+
+app.get("/firms/:id/balance", requireAuth, async (req, res) => {
+  try {
+    const firm = await Firm.findOne({ _id: req.params.id, user: req.userId });
+    if (!firm) return res.status(404).json({ message: "Plot not found." });
+    res.json(await cropBalances(firm));
+  } catch (error) {
+    res.status(error.name === "CastError" ? 400 : 500).json({ message: "Unable to load the harvest balance." });
+  }
+});
+
 app.post("/shipments", requireAuth, async (req, res) => {
   try {
     const { firmId, crop, quantity, harvestDate } = req.body || {};
@@ -944,6 +984,21 @@ app.post("/shipments", requireAuth, async (req, res) => {
     if (!firm) return res.status(404).json({ message: "Plot not found." });
     const user = await User.findById(req.userId);
     if (!user) return res.status(401).json({ message: "Invalid or expired session" });
+
+    const balance = (await cropBalances(firm)).find((item) => cropKey(item.crop) === cropKey(cropName));
+    if (!balance || balance.harvestedKg <= 0) {
+      return res.status(400).json({
+        code: "NO_HARVEST_RECORD",
+        message: `No harvest yield is recorded for "${cropName}" in this plot. Add the yield (kg) in the Harvest Management card first.`,
+      });
+    }
+    if (quantityKg > balance.availableKg + 1e-9) {
+      return res.status(400).json({
+        code: "OVER_HARVEST",
+        message: `Only ${balance.availableKg} kg of "${cropName}" is left to label (harvested ${balance.harvestedKg} kg, already labelled ${balance.labelledKg} kg).`,
+        ...balance,
+      });
+    }
 
     const plot = firm.toObject();
     ["user", "__v"].forEach((key) => delete plot[key]);
@@ -998,11 +1053,37 @@ app.get("/shipments", requireAuth, async (req, res) => {
     const shipments = await Shipment.find({ user: req.userId })
       .sort({ createdAt: -1 })
       .limit(200)
-      .select("code plotNumber crop quantityKg harvestDate producer createdAt")
+      .select("code plotNumber crop quantityKg harvestDate producer createdAt status statusReason statusAt")
       .lean();
     res.json(shipments);
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+// Cancel (made by mistake) or recall (safety problem) a label. One-way: it can't be switched back on.
+app.post("/shipments/:code/status", requireAuth, async (req, res) => {
+  try {
+    const { status } = req.body || {};
+    const reason = String(req.body?.reason || "").trim();
+    if (!["cancelled", "recalled"].includes(status)) return res.status(400).json({ message: "Choose cancel or recall." });
+    if (reason.length < 3 || reason.length > 300) {
+      return res.status(400).json({ message: "Write a reason (3 to 300 characters)." });
+    }
+    const code = String(req.params.code || "").toUpperCase();
+    const shipment = await Shipment.findOne({ code, user: req.userId });
+    if (!shipment) return res.status(404).json({ message: "Label not found." });
+    if (shipment.status !== "active") {
+      return res.status(409).json({ message: `This label is already ${shipment.status}.` });
+    }
+    shipment.status = status;
+    shipment.statusReason = reason;
+    shipment.statusAt = new Date();
+    shipment.statusBy = req.userId;
+    await shipment.save();
+    res.json({ code: shipment.code, status: shipment.status, statusReason: shipment.statusReason, statusAt: shipment.statusAt });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to update the label." });
   }
 });
 
@@ -1032,14 +1113,22 @@ app.get("/public/shipments/:code", scanRateLimit, async (req, res) => {
     if (!/^PRT-[A-Z0-9]{8}$/.test(code)) return res.status(404).json({ message: "Label not found." });
     const shipment = await Shipment.findOne({ code }).select("-firm -__v").lean();
     if (!shipment) return res.status(404).json({ message: "Label not found." });
-    const producer = await User.findById(shipment.user).select("farmerId farmerPhoto").lean();
-    shipment.producer = {
-      ...shipment.producer,
-      farmerId: shipment.producer?.farmerId || producer?.farmerId,
-      farmerPhoto: shipment.producer?.farmerPhoto || producer?.farmerPhoto,
-    };
-    ["_id", "user", "firm", "__v"].forEach((key) => delete shipment[key]);
+    if (shipment.status !== "cancelled") {
+      const producer = await User.findById(shipment.user).select("farmerId farmerPhoto").lean();
+      shipment.producer = {
+        ...shipment.producer,
+        farmerId: shipment.producer?.farmerId || producer?.farmerId,
+        farmerPhoto: shipment.producer?.farmerPhoto || producer?.farmerPhoto,
+      };
+    }
+    ["_id", "user", "firm", "statusBy", "__v"].forEach((key) => delete shipment[key]);
+    if (shipment.status === "cancelled") {
+      // An invalid label shows only the notice, never the plot data
+      return res.json({ code: shipment.code, status: "cancelled", statusReason: shipment.statusReason, statusAt: shipment.statusAt });
+    }
     if (shipment.plot) ["user", "__v"].forEach((key) => delete shipment.plot[key]);
+    shipment.status = shipment.status || "active"; // labels made before recall existed
+    shipment.safety = computeSafety(shipment.plot, shipment.crop, shipment.harvestDate);
     res.json(shipment);
   } catch (error) {
     res.status(500).json({ message: "Unable to load this label." });

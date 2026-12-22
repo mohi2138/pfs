@@ -12,6 +12,12 @@ const shipmentSchema = new mongoose.Schema(
     crop: { type: String, required: true },
     quantityKg: { type: Number, required: true, min: 0 },
     harvestDate: { type: String, required: true }, // YYYY-MM-DD
+    // active = valid label; cancelled = made by mistake (quantity is freed again);
+    // recalled = safety problem (quantity stays counted, scan page shows a red warning)
+    status: { type: String, enum: ["active", "cancelled", "recalled"], default: "active", index: true },
+    statusReason: { type: String },
+    statusAt: { type: Date },
+    statusBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     producer: {
       name: String,
       farmerId: String,

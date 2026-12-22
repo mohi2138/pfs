@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import axios from "axios";
 import { API_BASE } from "../api.js";
 import { extraCards, soilMoreFields, hasFormContent } from "./firmHistoryCards.js";
+import { useLang } from "../LanguageContext.js";
 import "./Scan.css";
 
 const f = (k, l, t = "text") => ({ k, l, t });
@@ -43,18 +44,19 @@ const isEmpty = (value) => !hasFormContent(value);
 const text = (value) => (Array.isArray(value) ? value.filter(Boolean).join(", ") : String(value));
 
 function Rows({ field, value }) {
+  const { t } = useLang();
   const rows = (Array.isArray(value) ? value : []).filter((row) => row && typeof row === "object" && hasFormContent(row));
   if (!rows.length) return null;
   const cols = field.cols.filter((col) => rows.some((row) => !isEmpty(row[col.k])));
   return (
     <div className="sc-field sc-wide">
-      <div className="sc-label">{field.l}</div>
+      <div className="sc-label">{t(field.l)}</div>
       <div className="sc-tablewrap">
         <table>
-          <thead><tr>{cols.map((col) => <th key={col.k}>{col.l}</th>)}</tr></thead>
+          <thead><tr>{cols.map((col) => <th key={col.k}>{t(col.l)}</th>)}</tr></thead>
           <tbody>
             {rows.map((row, i) => (
-              <tr key={i}>{cols.map((col) => <td key={col.k}>{isEmpty(row[col.k]) ? "" : text(row[col.k])}</td>)}</tr>
+              <tr key={i}>{cols.map((col) => <td key={col.k}>{isEmpty(row[col.k]) ? "" : t(text(row[col.k]))}</td>)}</tr>
             ))}
           </tbody>
         </table>
@@ -64,16 +66,17 @@ function Rows({ field, value }) {
 }
 
 function Fields({ fields, data }) {
+  const { t } = useLang();
   const source = data && typeof data === "object" ? data : {};
   return fields.map((field, i) => {
-    if (field.t === "heading") return <h4 key={`h${i}`} className="sc-subhead">{field.l}</h4>;
+    if (field.t === "heading") return <h4 key={`h${i}`} className="sc-subhead">{t(field.l)}</h4>;
     const value = source[field.k];
     if (isEmpty(value)) return null;
     if (field.t === "rows") return <Rows key={field.k} field={field} value={value} />;
     if (field.t === "group") {
       return (
         <div key={field.k} className="sc-group sc-wide">
-          <div className="sc-label">{field.l}</div>
+          <div className="sc-label">{t(field.l)}</div>
           <div className="sc-grid"><Fields fields={field.fields} data={value} /></div>
         </div>
       );
@@ -81,37 +84,33 @@ function Fields({ fields, data }) {
     if (field.t === "image") {
       return (
         <div key={field.k} className="sc-field sc-wide">
-          <div className="sc-label">{field.l}</div>
-          <a href={String(value)} target="_blank" rel="noopener noreferrer"><img className="sc-image" src={String(value)} alt={field.l} /></a>
+          <div className="sc-label">{t(field.l)}</div>
+          <a href={String(value)} target="_blank" rel="noopener noreferrer"><img className="sc-image" src={String(value)} alt={t(field.l)} /></a>
         </div>
       );
     }
     return (
       <div key={field.k} className="sc-field">
-        <div className="sc-label">{field.l}</div>
-        <div className="sc-value">{text(value)}</div>
+        <div className="sc-label">{t(field.l)}</div>
+        <div className="sc-value">{t(text(value))}</div>
       </div>
     );
   });
 }
 
 function Card({ number, title, children, hasData }) {
+  const { t, num } = useLang();
   return (
     <details className="sc-section" open={hasData}>
-      <summary><span className="sc-num">{number}</span>{title}{!hasData && <em> — no records</em>}</summary>
+      <summary><span className="sc-num">{num(number)}</span>{title}{!hasData && <em> — {t("no records")}</em>}</summary>
       <div className="sc-grid">{children}</div>
     </details>
   );
 }
 
-const formatDate = (iso) => {
-  if (!iso) return "";
-  const [y, m, d] = String(iso).slice(0, 10).split("-");
-  return d && m && y ? `${d}/${m}/${y}` : iso;
-};
-
 export default function Scan() {
   const { code } = useParams();
+  const { t, num, date: formatDate, lang } = useLang();
   const [response, setResponse] = useState({ code: null, data: null, error: "" });
   const [slowCode, setSlowCode] = useState(null);
 
@@ -146,11 +145,19 @@ export default function Scan() {
   const error = response.code === code ? response.error : "";
   const isSlow = slowCode === code;
   const plot = data?.plot || {};
+  const safety = data?.safety;
+  let safetyNote = "";
+  if (safety?.status === "ok") safetyNote = t("Spray-to-harvest gap recorded: {n} days (general minimum {min} days).", { n: safety.shortestDays, min: safety.minimumDays });
+  else if (safety?.status === "warning") safetyNote = safety.shortestDays === null || safety.declaredFollowed === "No"
+    ? t("Warning: the farmer reports the pre-harvest interval was not followed.")
+    : t("Warning: only {n} days between the last spray and harvest (general minimum {min} days).", { n: safety.shortestDays, min: safety.minimumDays });
+  else if (safety?.status === "no_spray_recorded") safetyNote = t("No spray record for this crop on this plot.");
+  else if (safety?.status === "unknown") safetyNote = t("Spray records exist but the days before harvest are not recorded.");
   const sections = [];
   firstCards.forEach((card, i) => {
     const hasData = card.fields.some((x) => x.k && !isEmpty(plot[x.k])) || (card.extra && !isEmpty(plot[card.extra]));
     sections.push(
-      <Card key={card.title} number={i + 1} title={card.title} hasData={hasData}>
+      <Card key={card.title} number={i + 1} title={t(card.title)} hasData={hasData}>
         <Fields fields={card.fields.filter((x) => !soilMoreFields.includes(x))} data={plot} />
         {card.extra && <Fields fields={soilMoreFields} data={plot[card.extra]} />}
       </Card>,
@@ -160,12 +167,12 @@ export default function Scan() {
     const value = plot[card.key];
     const hasData = !isEmpty(value);
     sections.push(
-      <Card key={card.key} number={i + 4} title={card.title} hasData={hasData}>
+      <Card key={card.key} number={i + 4} title={lang === "bn" && card.bn ? card.bn : card.title} hasData={hasData}>
         {card.years
           ? ["y1", "y2"].map((yearKey, n) =>
               isEmpty(value?.[yearKey]) ? null : (
                 <div key={yearKey} className="sc-group sc-wide">
-                  <div className="sc-label">Year {n + 1}</div>
+                  <div className="sc-label">{t("Year {n}", { n: n + 1 })}</div>
                   <div className="sc-grid"><Fields fields={card.fields} data={value[yearKey]} /></div>
                 </div>
               ),
@@ -181,58 +188,74 @@ export default function Scan() {
         <div className="sc-stripe" />
         <header className="sc-header">
           <div className="sc-brand">PARTNER</div>
-          <h1>Product information</h1>
+          <h1>{t("Product information")}</h1>
         </header>
 
         {!data && !error && (
           <div className="sc-loading" role="status" aria-live="polite">
             <span className="sc-spinner" aria-hidden="true" />
             <div>
-              <strong>Gathering your farm records</strong>
+              <strong>{t("Gathering your farm records")}</strong>
               <p>
                 {isSlow
-                  ? "The server is taking longer than usual to respond. Please keep this page open; we’re still waiting for your records."
-                  : "We’re connecting to the traceability service. If the server is waking up, this may take around 30 seconds. Please keep this page open."}
+                  ? t("The server is taking longer than usual to respond. Please keep this page open; we’re still waiting for your records.")
+                  : t("We’re connecting to the traceability service. If the server is waking up, this may take around 30 seconds. Please keep this page open.")}
               </p>
             </div>
           </div>
         )}
-        {error && <p className="sc-error" role="alert">{error}</p>}
+        {error && <p className="sc-error" role="alert">{t(error)}</p>}
 
-        {data && (
+        {data && data.status === "cancelled" && (
+          <div className="sc-void sc-void--cancelled" role="alert">
+            <strong>{t("This label has been cancelled and is not valid.")}</strong>
+            {data.statusReason && <p>{t("Reason")}: {data.statusReason}</p>}
+            {data.statusAt && <p>{formatDate(data.statusAt)}</p>}
+          </div>
+        )}
+
+        {data && data.status !== "cancelled" && (
           <>
+            {data.status === "recalled" && (
+              <div className="sc-void sc-void--recalled" role="alert">
+                <strong>{t("RECALLED — do not sell or consume this product.")}</strong>
+                {data.statusReason && <p>{t("Reason")}: {data.statusReason}</p>}
+                {data.statusAt && <p>{formatDate(data.statusAt)}</p>}
+              </div>
+            )}
+            {safetyNote && <div className={`sc-safety sc-safety--${data.safety.status}`}>{safetyNote}</div>}
             <section className="sc-summary">
               <div className="sc-crop">{data.crop}</div>
               <div className="sc-grid sc-summary-grid">
-                <div className="sc-field"><div className="sc-label">Quantity</div><div className="sc-value">{data.quantityKg} kg</div></div>
-                <div className="sc-field"><div className="sc-label">Harvest date</div><div className="sc-value">{formatDate(data.harvestDate)}</div></div>
-                <div className="sc-field"><div className="sc-label">Plot</div><div className="sc-value">{data.plotNumber ? `Plot ${data.plotNumber}` : "—"}</div></div>
-                <div className="sc-field"><div className="sc-label">Label code</div><div className="sc-value sc-mono">{data.code}</div></div>
-                <div className="sc-field"><div className="sc-label">Label created</div><div className="sc-value">{formatDate(data.createdAt)}</div></div>
+                <div className="sc-field"><div className="sc-label">{t("Quantity")}</div><div className="sc-value">{num(data.quantityKg)} {t("kg")}</div></div>
+                <div className="sc-field"><div className="sc-label">{t("Harvest date")}</div><div className="sc-value">{formatDate(data.harvestDate)}</div></div>
+                <div className="sc-field"><div className="sc-label">{t("Plot")}</div><div className="sc-value">{data.plotNumber ? t("Plot {n}", { n: data.plotNumber }) : "—"}</div></div>
+                <div className="sc-field"><div className="sc-label">{t("Label code")}</div><div className="sc-value sc-mono">{data.code}</div></div>
+                <div className="sc-field"><div className="sc-label">{t("Label created")}</div><div className="sc-value">{formatDate(data.createdAt)}</div></div>
               </div>
             </section>
 
             <section className="sc-summary">
-              <div className="sc-sectiontitle">Producer</div>
+              <div className="sc-sectiontitle">{t("Producer")}</div>
               <div className={`sc-producer-details${data.producer?.farmerPhoto ? " has-photo" : ""}`}>
                 {data.producer?.farmerPhoto && (
                   <img
                     className="sc-farmer-photo"
                     src={data.producer.farmerPhoto}
-                    alt={`${data.producer.name || "Farmer"} portrait`}
+                    alt={t("Farmer photo")}
                   />
                 )}
                 <div className="sc-grid">
-                  <div className="sc-field"><div className="sc-label">Name</div><div className="sc-value">{data.producer?.name}</div></div>
-                  {data.producer?.farmerId && <div className="sc-field"><div className="sc-label">Farmer ID</div><div className="sc-value">{data.producer.farmerId}</div></div>}
-                  <div className="sc-field"><div className="sc-label">Group</div><div className="sc-value">{data.producer?.groupName}</div></div>
-                  <div className="sc-field"><div className="sc-label">Address</div><div className="sc-value">{data.producer?.address}</div></div>
-                  <div className="sc-field"><div className="sc-label">Mobile</div><div className="sc-value">{data.producer?.mobile}</div></div>
+                  <div className="sc-field"><div className="sc-label">{t("Name")}</div><div className="sc-value">{data.producer?.name}</div></div>
+                  {data.producer?.farmerId && <div className="sc-field"><div className="sc-label">{t("Farmer ID")}</div><div className="sc-value">{data.producer.farmerId}</div></div>}
+                  <div className="sc-field"><div className="sc-label">{t("Group")}</div><div className="sc-value">{data.producer?.groupName}</div></div>
+                  <div className="sc-field"><div className="sc-label">{t("Address")}</div><div className="sc-value">{data.producer?.address}</div></div>
+                  <div className="sc-field"><div className="sc-label">{t("Mobile")}</div><div className="sc-value">{data.producer?.mobile}</div></div>
                 </div>
               </div>
             </section>
 
-            <div className="sc-sectiontitle sc-pad">Plot records (as on the label date)</div>
+            <div className="sc-sectiontitle sc-pad">{t("Plot records (as on the label date)")}</div>
             <div className="sc-sections">{sections}</div>
           </>
         )}

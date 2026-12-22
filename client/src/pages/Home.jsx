@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import api, { getAuthToken } from "../api.js";
+import api, { getAuthToken, isTransientError } from "../api.js";
+import { useLang } from "../LanguageContext.js";
 import FirmHistory from "./FirmHistory.jsx";
 import "./Home.css";
 
@@ -169,17 +170,41 @@ const ChevronIcon = ({ open }) => (
 const extraTitles = [
   ["GMO Products", "GMO crop information", "gmo"],
   ["Fertilizer", "Chemical and organic fertilizer records", "fertilizer"],
-  ["Irrigation / Water", "Water source, testing and irrigation records", "irrigation"],
-  ["Agrochemicals", "Pesticide use, PHI, PPE and pest records", "agrochemicals"],
-  ["Intercultural Operations", "Weeding, mulching, traps and others", "intercultural"],
-  ["Harvest & Post-harvest", "Harvest containers and handling hygiene", "harvestStorage"],
-  ["Worker Health Care", "Hygiene, toilets, water and health checks", "workerHealth"],
+  [
+    "Irrigation / Water",
+    "Water source, testing and irrigation records",
+    "irrigation",
+  ],
+  [
+    "Agrochemicals",
+    "Pesticide use, PHI, PPE and pest records",
+    "agrochemicals",
+  ],
+  [
+    "Intercultural Operations",
+    "Weeding, mulching, traps and others",
+    "intercultural",
+  ],
+  [
+    "Harvest & Post-harvest",
+    "Harvest containers and handling hygiene",
+    "harvestStorage",
+  ],
+  [
+    "Worker Health Care",
+    "Hygiene, toilets, water and health checks",
+    "workerHealth",
+  ],
   ["Traceability", "Site identification and supply records", "traceability"],
   ["Training", "Producer / farmer training records", "training"],
   ["Other Farm Info", "Worker numbers and sales places", "otherFarmInfo"],
   ["Harvest Management", "Yield, transport and sales records", "harvestMgmt"],
   ["Other Risks", "Risk identification and management plan", "otherRisk"],
-  ["Previous 2 Years", "Past two years' production information", "previousYears"],
+  [
+    "Previous 2 Years",
+    "Past two years' production information",
+    "previousYears",
+  ],
   ["Input Stock", "Input purchase and stock register", "inputStock"],
   ["Farm Inspection", "Inspection records", "farmInspection"],
   ["Other Information", "Any other applicable information", "otherInfo"],
@@ -215,7 +240,9 @@ const cardDefs = [
 const savedUserEmail = () => {
   try {
     const savedUser = JSON.parse(
-      localStorage.getItem("authUser") || sessionStorage.getItem("authUser") || "null",
+      localStorage.getItem("authUser") ||
+        sessionStorage.getItem("authUser") ||
+        "null",
     );
     return savedUser?.email || "";
   } catch {
@@ -226,6 +253,7 @@ const savedUserEmail = () => {
 export default function Home() {
   const token = getAuthToken() || "";
   const navigate = useNavigate();
+  const { t, date } = useLang();
   const [activeStep, setActiveStep] = useState(null);
   const [editingFirm, setEditingFirm] = useState(null);
   const [firms, setFirms] = useState([]);
@@ -233,16 +261,50 @@ export default function Home() {
   const [pdfError, setPdfError] = useState("");
   const [pdfLoading, setPdfLoading] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  // loading -> (retrying while the free server wakes up) -> ready | failed. Never show "no plots" unless ready.
+  const [plotsState, setPlotsState] = useState("loading");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    api
-      .get("/firms")
-      .then((r) => setFirms(r.data))
-      .catch(() => {});
-  }, []);
+    let cancelled = false;
+    const sleep = (ms) =>
+      new Promise((resolve) => window.setTimeout(resolve, ms));
+    const run = async () => {
+      const maxAttempts = 8;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const response = await api.get("/firms");
+          if (cancelled) return;
+          setFirms(response.data);
+          setPlotsState("ready");
+          return;
+        } catch (error) {
+          if (cancelled) return;
+          if (!isTransientError(error) || attempt === maxAttempts) {
+            setPlotsState("failed");
+            return;
+          }
+          setPlotsState("retrying");
+          await sleep(6000);
+        }
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const retryLoadPlots = () => {
+    setPlotsState("loading");
+    setReloadKey((key) => key + 1);
+  };
 
   // The plot the 19 cards below work on (latest plot until the user picks another)
-  const selectedPlot = firms.find((firm) => firm._id === selectedPlotId) || firms[firms.length - 1] || null;
+  const selectedPlot =
+    firms.find((firm) => firm._id === selectedPlotId) ||
+    firms[firms.length - 1] ||
+    null;
 
   const openFirmForEdit = (firm, step = 0) => {
     setEditingFirm(firm);
@@ -265,12 +327,16 @@ export default function Home() {
   const handleFirmSaved = (savedFirm, wasEditing) => {
     setFirms((current) =>
       wasEditing
-        ? current.map((firm) => firm._id === savedFirm._id ? savedFirm : firm)
-        : [...current, savedFirm].sort((a, b) => (a.plotNumber || 0) - (b.plotNumber || 0)),
+        ? current.map((firm) => (firm._id === savedFirm._id ? savedFirm : firm))
+        : [...current, savedFirm].sort(
+            (a, b) => (a.plotNumber || 0) - (b.plotNumber || 0),
+          ),
     );
     setSelectedPlotId(savedFirm._id);
     setSuccessMessage(
-      wasEditing ? "Firm record updated successfully." : "Firm record submitted successfully.",
+      wasEditing
+        ? t("Firm record updated successfully.")
+        : t("Firm record submitted successfully."),
     );
     closeForm();
   };
@@ -286,11 +352,11 @@ export default function Home() {
     setPdfError("");
     const pdfWindow = window.open("about:blank", "_blank");
     if (!pdfWindow) {
-      setPdfError("Allow pop-ups to open the firm PDF.");
+      setPdfError(t("Allow pop-ups to open the firm PDF."));
       return;
     }
     pdfWindow.opener = null;
-    const language = bangla ? "Bangla" : "English";
+    const language = bangla ? t("Bangla") : t("English");
     setPdfLoading(language);
     try {
       pdfWindow.document.open();
@@ -299,7 +365,7 @@ export default function Home() {
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Preparing ${language} PDF</title>
+            <title>${t("Preparing your {language} PDF", { language })}</title>
             <style>
               * { box-sizing: border-box; }
               body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f1f5f0; color: #23332b; font: 16px/1.6 system-ui, sans-serif; }
@@ -315,20 +381,23 @@ export default function Home() {
             <main role="status" aria-live="polite">
               <span class="spinner" aria-hidden="true"></span>
               <div>
-                <h1>Preparing your ${language} PDF</h1>
-                <p>The server may take a little while to wake up. Please wait; your document will open here automatically.</p>
+                <h1>${t("Preparing your {language} PDF", { language })}</h1>
+                <p>${t("The server may take a little while to wake up. Please wait; your document will open here automatically.")}</p>
               </div>
             </main>
           </body>
         </html>`);
       pdfWindow.document.close();
-      const response = await api.get(`/firms/${firmId}/${bangla ? "pdf-bn" : "pdf"}`, { responseType: "blob" });
+      const response = await api.get(
+        `/firms/${firmId}/${bangla ? "pdf-bn" : "pdf"}`,
+        { responseType: "blob" },
+      );
       const pdfUrl = URL.createObjectURL(response.data);
       pdfWindow.location.href = pdfUrl;
       window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
     } catch {
       pdfWindow.close();
-      setPdfError("Unable to load the firm PDF. Please try again.");
+      setPdfError(t("Unable to load the firm PDF. Please try again."));
     } finally {
       setPdfLoading("");
     }
@@ -348,8 +417,13 @@ export default function Home() {
   if (token) {
     try {
       const encodedPayload = token.split(".")[1] || "";
-      const base64Payload = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
-      const paddedPayload = base64Payload.padEnd(Math.ceil(base64Payload.length / 4) * 4, "=");
+      const base64Payload = encodedPayload
+        .replace(/-/g, "+")
+        .replace(/_/g, "/");
+      const paddedPayload = base64Payload.padEnd(
+        Math.ceil(base64Payload.length / 4) * 4,
+        "=",
+      );
       const payload = JSON.parse(atob(paddedPayload));
       userEmail = payload.email || userEmail;
       userId = payload.id || encodedPayload || userId;
@@ -382,7 +456,7 @@ export default function Home() {
           <button
             type="button"
             onClick={() => setSuccessMessage("")}
-            aria-label="Dismiss notification"
+            aria-label={t("Dismiss notification")}
           >
             ×
           </button>
@@ -399,8 +473,11 @@ export default function Home() {
           />
           <div>
             <h1 className="home-title">
-              Program on Agricultural and Rural Transformation for Nutrition,
-              Entrepreneurship, and Resilience in Bangladesh
+              {t("Program on Agricultural and Rural Transformation")}
+              <br />
+              {t(
+                "for Nutrition, Entrepreneurship, and Resilience in Bangladesh",
+              )}
             </h1>
             <div className="home-partner">PARTNER</div>
           </div>
@@ -444,7 +521,7 @@ export default function Home() {
               <circle cx="12" cy="8" r="4" />
               <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
             </svg>
-            {userEmail || "User"}
+            {userEmail || t("User")}
           </span>
           <button
             onClick={handleLogout}
@@ -459,45 +536,83 @@ export default function Home() {
               fontSize: "0.85rem",
             }}
           >
-            Logout
+            {t("Logout")}
           </button>
         </div>
 
         <div className="home-plotbar">
-          <span className="home-plotbar-label">Plot</span>
+          <span className="home-plotbar-label">{t("Plot")}</span>
           {firms.length > 0 ? (
             <select
               className="home-plotbar-select"
-              aria-label="Choose a plot to work on"
+              aria-label={t("Choose a plot to work on")}
               value={selectedPlot?._id || ""}
               onChange={(event) => setSelectedPlotId(event.target.value)}
             >
               {firms.map((firm) => (
                 <option key={firm._id} value={firm._id}>
-                  Plot {firm.plotNumber} — {firm.firmLineNumber}, {firm.firmMouza}
+                  {t("Plot {n}", { n: firm.plotNumber })} —{" "}
+                  {firm.firmLineNumber}, {firm.firmMouza}
                 </option>
               ))}
             </select>
           ) : (
-            <span className="home-plotbar-empty">No plots yet — tap Add plot, or any card below, to start</span>
+            <span className="home-plotbar-empty">
+              {plotsState === "ready"
+                ? t("No plots yet — tap Add plot, or any card below, to start")
+                : t("Loading your plots…")}
+            </span>
           )}
           <button type="button" className="home-addplot" onClick={openNewPlot}>
-            + Add plot
+            + {t("Add plot")}
           </button>
           <Link
             className="home-deliverylink"
-            to={selectedPlot ? `/delivery?plot=${selectedPlot._id}` : "/delivery"}
+            to={
+              selectedPlot ? `/delivery?plot=${selectedPlot._id}` : "/delivery"
+            }
           >
-            Delivery &amp; QR label
+            {t("Delivery & QR label")}
           </Link>
         </div>
 
+        {(plotsState === "retrying" || plotsState === "failed") && (
+          <div
+            className={`home-loadstate home-loadstate--${plotsState}`}
+            role="status"
+            aria-live="polite"
+          >
+            {plotsState === "retrying" ? (
+              <>
+                <span className="home-pdf-spinner" aria-hidden="true" />
+                <span>
+                  {t(
+                    "Waking up the server… your plots will appear shortly. Please keep this page open.",
+                  )}
+                </span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {t(
+                    "Couldn't load your plots. Check your connection and try again.",
+                  )}
+                </span>
+                <button type="button" onClick={retryLoadPlots}>
+                  {t("Retry")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         <section className="home-hero">
-          <span className="home-hero-tag">GAP Certification Portal</span>
-          <h2 className="home-hero-title">Welcome</h2>
+          <span className="home-hero-tag">{t("GAP Certification Portal")}</span>
+          <h2 className="home-hero-title">{t("Welcome")}</h2>
           <p className="home-hero-text">
-            Developing Policy / Regulatory Framework, Strategic Action Plan,
-            Protocol etc. for GAP Certification
+            {t(
+              "Developing Policy / Regulatory Framework, Strategic Action Plan, Protocol etc. for GAP Certification",
+            )}
           </p>
         </section>
 
@@ -510,10 +625,12 @@ export default function Home() {
               onClick={() => openCard(c.step)}
               aria-haspopup="dialog"
             >
-              <span className="home-action-icon"><CardIcon name={c.icon} /></span>
+              <span className="home-action-icon">
+                <CardIcon name={c.icon} />
+              </span>
               <span className="home-action-body">
-                <span className="home-action-title">{c.title}</span>
-                <span className="home-action-text">{c.text}</span>
+                <span className="home-action-title">{t(c.title)}</span>
+                <span className="home-action-text">{t(c.text)}</span>
               </span>
               <ChevronIcon open={activeStep === c.step} />
             </button>
@@ -522,40 +639,55 @@ export default function Home() {
 
         {firms.length > 0 && (
           <section className="home-content" style={{ marginTop: "24px" }}>
-            <span className="home-content-title">My Plots</span>
+            <span className="home-content-title">{t("My Plots")}</span>
             {pdfLoading && (
-              <div className="home-pdf-loading" role="status" aria-live="polite">
+              <div
+                className="home-pdf-loading"
+                role="status"
+                aria-live="polite"
+              >
                 <span className="home-pdf-spinner" aria-hidden="true" />
                 <div>
-                  <strong>Preparing your {pdfLoading} PDF</strong>
+                  <strong>
+                    {t("Preparing your {language} PDF", {
+                      language: pdfLoading,
+                    })}
+                  </strong>
                   <span>
-                    The server may take a little while to wake up. Please wait;
-                    your document will open automatically.
+                    {t(
+                      "The server may take a little while to wake up. Please wait; your document will open automatically.",
+                    )}
                   </span>
                 </div>
               </div>
             )}
-            {pdfError && <p role="alert" className="home-pdf-error">{pdfError}</p>}
+            {pdfError && (
+              <p role="alert" className="home-pdf-error">
+                {pdfError}
+              </p>
+            )}
             <div style={{ overflowX: "auto" }}>
               <table>
                 <thead>
                   <tr>
-                    <th>Plot</th>
-                    <th>Firm Line No.</th>
-                    <th>Mouza</th>
-                    <th>District</th>
-                    <th>Submitted</th>
-                    <th>Actions</th>
+                    <th>{t("Plot")}</th>
+                    <th>{t("Firm Line No.")}</th>
+                    <th>{t("Mouza")}</th>
+                    <th>{t("District")}</th>
+                    <th>{t("Submitted")}</th>
+                    <th>{t("Actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {firms.map((f) => (
                     <tr key={f._id}>
-                      <td><strong>Plot {f.plotNumber}</strong></td>
+                      <td>
+                        <strong>{t("Plot {n}", { n: f.plotNumber })}</strong>
+                      </td>
                       <td>{f.firmLineNumber}</td>
                       <td>{f.firmMouza}</td>
                       <td>{f.district}</td>
-                      <td>{new Date(f.createdAt).toLocaleDateString()}</td>
+                      <td>{date(f.createdAt)}</td>
                       <td style={{ display: "flex", gap: "6px" }}>
                         <button
                           onClick={() => openFirmForEdit(f)}
@@ -569,7 +701,7 @@ export default function Home() {
                             fontSize: "0.75rem",
                           }}
                         >
-                          Edit
+                          {t("Edit")}
                         </button>
                         <button
                           onClick={() => openFirmPdf(f._id)}
@@ -584,7 +716,7 @@ export default function Home() {
                             fontSize: "0.75rem",
                           }}
                         >
-                          View
+                          {t("View")}
                         </button>
                         <button
                           onClick={() => openFirmPdf(f._id)}
@@ -599,7 +731,7 @@ export default function Home() {
                             fontSize: "0.75rem",
                           }}
                         >
-                          PDF
+                          {t("PDF")}
                         </button>
                         <button
                           onClick={() => openFirmPdf(f._id, true)}
@@ -614,7 +746,7 @@ export default function Home() {
                             fontSize: "0.75rem",
                           }}
                         >
-                          বাংলা PDF
+                          {t("Bangla PDF")}
                         </button>
                       </td>
                     </tr>
@@ -654,13 +786,17 @@ export default function Home() {
             className="home-modal"
             role="dialog"
             aria-modal="true"
-            aria-label={editingFirm ? `Edit Plot ${editingFirm.plotNumber}` : "New plot"}
+            aria-label={
+              editingFirm
+                ? t("Edit Plot {n}", { n: editingFirm.plotNumber })
+                : t("New plot")
+            }
           >
             <button
               type="button"
               className="home-modal-close"
               onClick={closeForm}
-              aria-label="Close firm form"
+              aria-label={t("Close firm form")}
             >
               ×
             </button>

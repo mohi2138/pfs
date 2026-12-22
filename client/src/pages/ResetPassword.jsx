@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../api.js";
+import { useLang } from "../LanguageContext.js";
 import "./Login.css";
 
 export default function ResetPassword() {
   const { token } = useParams();
   const navigate = useNavigate();
+  const { t } = useLang();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -17,20 +19,20 @@ export default function ResetPassword() {
     setError("");
     setMessage("");
     if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("Password must be at least 8 characters."));
       return;
     }
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setError(t("Passwords do not match."));
       return;
     }
 
     setLoading(true);
     try {
       const response = await api.post(`/reset-password/${token}`, { password });
-      setMessage(response.data.message);
+      setMessage(t(response.data.message));
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to reset your password. Request a new link.");
+      setError(t(err.response?.data?.message || "Unable to reset your password. Request a new link."));
     } finally {
       setLoading(false);
     }
@@ -40,7 +42,7 @@ export default function ResetPassword() {
     <div className="login-page">
       <div className="login-card auth-card">
         <header className="login-header">
-          <img className="login-logo" src="/logos/c.png" alt="Government of Bangladesh" />
+          <img className="login-logo" src="/logos/c.png" alt={t("Government of Bangladesh")} />
           <div>
             <h1 className="login-title">
               Program on Agricultural and Rural Transformation for Nutrition,
@@ -48,20 +50,20 @@ export default function ResetPassword() {
             </h1>
             <div className="login-partner">PARTNER</div>
           </div>
-          <img className="login-logo" src="/logos/b.png" alt="Department of Agricultural Extension" />
+          <img className="login-logo" src="/logos/b.png" alt={t("Department of Agricultural Extension")} />
         </header>
 
-        <h2 className="login-banner">Choose a new password</h2>
-        <p className="login-subtitle">GAP Certification Portal</p>
+        <h2 className="login-banner">{t("Choose a new password")}</h2>
+        <p className="login-subtitle">{t("GAP Certification Portal")}</p>
 
         {message ? (
           <div className="login-form">
             <p className="auth-message auth-message--success" role="status">{message}</p>
-            <button type="button" className="login-btn" onClick={() => navigate("/login")}>Go to login</button>
+            <button type="button" className="login-btn" onClick={() => navigate("/login")}>{t("Go to login")}</button>
           </div>
         ) : (
           <form className="login-form" onSubmit={handleSubmit}>
-            <p className="auth-helper">Choose a new password with at least 8 characters.</p>
+            <p className="auth-helper">{t("Choose a new password with at least 8 characters.")}</p>
             <div className="login-field">
               <input
                 id="new-password"
@@ -73,7 +75,7 @@ export default function ResetPassword() {
                 minLength={8}
                 required
               />
-              <label htmlFor="new-password">New password</label>
+              <label htmlFor="new-password">{t("New password")}</label>
             </div>
             <div className="login-field">
               <input
@@ -86,15 +88,15 @@ export default function ResetPassword() {
                 minLength={8}
                 required
               />
-              <label htmlFor="confirm-password">Confirm new password</label>
+              <label htmlFor="confirm-password">{t("Confirm new password")}</label>
             </div>
             {error && <p className="auth-message auth-message--error" role="alert">{error}</p>}
             <button type="submit" className="login-btn" disabled={loading}>
-              {loading ? <><span className="auth-spinner" /> Updating…</> : "Reset password"}
+              {loading ? <><span className="auth-spinner" /> {t("Updating…")}</> : t("Reset password")}
             </button>
           </form>
         )}
-        <p className="login-switch"><Link to="/login">Back to login</Link></p>
+        <p className="login-switch"><Link to="/login">{t("Back to login")}</Link></p>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api.js";
+import { useLang } from "../LanguageContext.js";
 import "./Login.css";
 
 export default function Login() {
@@ -15,6 +16,9 @@ export default function Login() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const navigate = useNavigate();
+  const { t } = useLang();
+  const [searchParams] = useSearchParams();
+  const sessionExpired = searchParams.get("expired") === "1";
 
   const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
@@ -34,7 +38,7 @@ export default function Login() {
       storage.setItem("authUser", JSON.stringify(res.data.user));
       navigate("/home");
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to log in. Please try again.");
+      setError(t(err.response?.data?.message || "Unable to log in. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -47,9 +51,9 @@ export default function Login() {
     setMessage("");
     try {
       const res = await api.post("/forgot-password", { email: email.trim() });
-      setMessage(res.data.message);
+      setMessage(t(res.data.message));
     } catch (err) {
-      setError(err.response?.data?.message || "Unable to request a reset link right now.");
+      setError(t(err.response?.data?.message || "Unable to request a reset link right now."));
     } finally {
       setRequestingReset(false);
     }
@@ -59,7 +63,7 @@ export default function Login() {
     <div className="login-page">
       <div className="login-card auth-card">
         <header className="login-header">
-          <img className="login-logo" src="/logos/c.png" alt="Government of Bangladesh" />
+          <img className="login-logo" src="/logos/c.png" alt={t("Government of Bangladesh")} />
           <div>
             <h1 className="login-title">
               Program on Agricultural and Rural Transformation for Nutrition,
@@ -67,16 +71,17 @@ export default function Login() {
             </h1>
             <div className="login-partner">PARTNER</div>
           </div>
-          <img className="login-logo" src="/logos/b.png" alt="Department of Agricultural Extension" />
+          <img className="login-logo" src="/logos/b.png" alt={t("Department of Agricultural Extension")} />
         </header>
 
-        <h2 className="login-banner">{showForgot ? "Reset password" : "Welcome back"}</h2>
-        <p className="login-subtitle">GAP Certification Portal</p>
+        <h2 className="login-banner">{showForgot ? t("Reset password") : t("Welcome back")}</h2>
+        <p className="login-subtitle">{t("GAP Certification Portal")}</p>
+        {sessionExpired && !showForgot && <p className="auth-message auth-message--error" role="alert">{t("Your session has expired. Please log in again.")}</p>}
 
         {showForgot ? (
           <form className="login-form" onSubmit={handleForgot}>
             <p className="auth-helper">
-              Enter the email on your account. If it exists, we’ll send a one-hour password reset link.
+              {t("Enter the email on your account. If it exists, we’ll send a one-hour password reset link.")}
             </p>
             <div className="login-field">
               <input
@@ -89,19 +94,19 @@ export default function Login() {
                 required
                 aria-invalid={Boolean(email) && !emailLooksValid}
               />
-              <label htmlFor="reset-email">Email address</label>
+              <label htmlFor="reset-email">{t("Email address")}</label>
             </div>
             {error && <p className="auth-message auth-message--error" role="alert">{error}</p>}
             {message && <p className="auth-message auth-message--success" role="status">{message}</p>}
             <button type="submit" className="login-btn" disabled={requestingReset}>
-              {requestingReset ? <><span className="auth-spinner" /> Sending link…</> : "Send reset link"}
+              {requestingReset ? <><span className="auth-spinner" /> {t("Sending link…")}</> : t("Send reset link")}
             </button>
             <button
               type="button"
               className="auth-text-button"
               onClick={() => { setShowForgot(false); setError(""); setMessage(""); }}
             >
-              Back to login
+              {t("Back to login")}
             </button>
           </form>
         ) : (
@@ -117,8 +122,8 @@ export default function Login() {
                 required
                 aria-invalid={Boolean(email) && !emailLooksValid}
               />
-              <label htmlFor="email">Email address</label>
-              {email && !emailLooksValid && <small className="field-hint field-hint--error">Enter a valid email address.</small>}
+              <label htmlFor="email">{t("Email address")}</label>
+              {email && !emailLooksValid && <small className="field-hint field-hint--error">{t("Enter a valid email address.")}</small>}
             </div>
 
             <div className="login-field has-toggle">
@@ -134,38 +139,38 @@ export default function Login() {
                 placeholder=" "
                 required
               />
-              <label htmlFor="password">Password</label>
+              <label htmlFor="password">{t("Password")}</label>
               <button
                 type="button"
                 className="login-toggle"
                 onClick={() => setShowPass((shown) => !shown)}
-                aria-label={showPass ? "Hide password" : "Show password"}
+                aria-label={showPass ? t("Hide password") : t("Show password")}
               >
-                {showPass ? "Hide" : "Show"}
+                {showPass ? t("Hide") : t("Show")}
               </button>
-              {capsLock && <small className="field-hint field-hint--warning">Caps Lock is on</small>}
+              {capsLock && <small className="field-hint field-hint--warning">{t("Caps Lock is on")}</small>}
             </div>
 
             <div className="login-options">
               <label className="remember-option">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                Remember me
+                {t("Remember me")}
               </label>
               <button type="button" className="auth-text-button" onClick={() => { setShowForgot(true); setError(""); setMessage(""); }}>
-                Forgot password?
+                {t("Forgot password?")}
               </button>
             </div>
 
             {error && <p className="auth-message auth-message--error" role="alert">{error}</p>}
             <button type="submit" className="login-btn" disabled={loading}>
-              {loading ? <><span className="auth-spinner" /> Logging in…</> : "Login"}
+              {loading ? <><span className="auth-spinner" /> {t("Logging in…")}</> : t("Login")}
             </button>
 
             <p className="login-switch">
-              Don’t have an account? <Link to="/signup">Create account</Link>
+              {t("Don’t have an account?")} <Link to="/signup">{t("Create account")}</Link>
             </p>
             <p className="login-switch">
-              Authorized officer? <Link to="/inspector/login">Inspector sign in</Link>
+              {t("Authorized officer?")} <Link to="/inspector/login">{t("Inspector sign in")}</Link>
             </p>
           </form>
         )}

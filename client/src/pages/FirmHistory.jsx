@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../api.js";
+import { useLang } from "../LanguageContext.js";
 import {
   cleanFormValue,
   extraCards,
@@ -104,37 +105,38 @@ const findSubmitErrorStep = (data) => {
   return matchingField ? fieldSections.get(matchingField) : null;
 };
 
-const getSubmitFeedback = (error) => {
+const getSubmitFeedback = (error, t) => {
   const data = error.response?.data || {};
   const message = String(data.message || "");
   const status = error.response?.status;
   const step = findSubmitErrorStep(data);
   const sectionName = step === null ? "" : steps[step];
-  const cardLabel = step === null ? "" : `Card ${step + 1} (${sectionName})`;
+  const sectionShown = t(sectionName);
+  const cardLabel = step === null ? "" : t("Card {n} ({name})", { n: step + 1, name: t(sectionName) });
   const fieldError = Array.isArray(data.fieldErrors) ? data.fieldErrors[0] : null;
   const field = data.field || fieldError?.field;
   const rootField = field ? String(field).split(".")[0] : "";
-  const label = rootField ? fieldLabel(rootField) : sectionName;
+  const label = t(rootField ? fieldLabel(rootField) : sectionName);
 
   if (status === 401) {
-    return { step: null, message: "Your session has expired. Sign in again before submitting." };
+    return { step: null, message: t("Your session has expired. Sign in again before submitting.") };
   }
   if (status === 413) {
-    return { step: null, message: "The selected file is too large. Choose a file smaller than 5 MB." };
+    return { step: null, message: t("The selected file is too large. Choose a file smaller than 5 MB.") };
   }
   if (/Complete every started table row/i.test(message) && sectionName) {
     return {
       step,
-      message: `A row in ${sectionName} is partly filled. Complete every cell in that row, or remove the row, then submit again.`,
+      message: t("A row in {section} is partly filled. Complete every cell in that row, or remove the row, then submit again.", { section: sectionShown }),
     };
   }
   if (/Complete at least one field in each required card/i.test(message) && sectionName) {
-    return { step, message: `Add at least one detail to ${sectionName}, then submit again.` };
+    return { step, message: t("Add at least one detail to {section}, then submit again.", { section: sectionShown }) };
   }
   if (/Invalid .* data|data must be an object/i.test(message) && step !== null) {
     return {
       step,
-      message: `The ${label} details could not be read. Review ${cardLabel} and enter those values again.`,
+      message: t("The {label} details could not be read. Review {card} and enter those values again.", { label, card: cardLabel }),
     };
   }
   if (fieldError && step !== null) {
@@ -142,28 +144,28 @@ const getSubmitFeedback = (error) => {
     return {
       step,
       message: isRequired
-        ? `Please fill in ${label} on ${cardLabel}.`
-        : `The value for ${label} on ${cardLabel} is invalid. Check its format or choose an available option.`,
+        ? t("Please fill in {label} on {card}.", { label, card: cardLabel })
+        : t("The value for {label} on {card} is invalid. Check its format or choose an available option.", { label, card: cardLabel }),
     };
   }
   if (status === 404) {
-    return { step: null, message: "This firm record could not be found. Return to the firm list and open it again." };
+    return { step: null, message: t("This firm record could not be found. Return to the firm list and open it again.") };
   }
   if (status >= 500) {
     return {
       step: null,
-      message: `The server could not save this record. Your draft is still saved in this browser. Please try again later.${data.requestId ? ` Reference: ${data.requestId}` : ""}`,
+      message: `${t("The server could not save this record. Your draft is still saved in this browser. Please try again later.")}${data.requestId ? ` ${t("Reference")}: ${data.requestId}` : ""}`,
     };
   }
   if (status === 400 && sectionName) {
     return {
       step,
-      message: `Some information in ${sectionName} is missing or invalid. Review ${cardLabel} and try again.`,
+      message: t("Some information in {section} is missing or invalid. Review {card} and try again.", { section: sectionShown, card: cardLabel }),
     };
   }
   return {
     step: null,
-    message: `We could not save the firm record. Your draft is still saved in this browser. Check your connection and try again.${data.requestId ? ` Reference: ${data.requestId}` : ""}`,
+    message: `${t("We could not save the firm record. Your draft is still saved in this browser. Check your connection and try again.")}${data.requestId ? ` ${t("Reference")}: ${data.requestId}` : ""}`,
   };
 };
 
@@ -213,6 +215,11 @@ export default function FirmRecordWizard({
   onClose,
   userId = tokenUserId(),
 }) {
+  const { t, lang } = useLang();
+  const stepTitle = (title) => {
+    const card = extraCards.find((item) => item.title === title);
+    return lang === "bn" && card?.bn ? card.bn : t(title);
+  };
   const firmId = initialFirm?._id || null;
   const draftKey = getDraftKey(userId, firmId);
   const [storedDraft] = useState(() => readDraft(draftKey, userId, firmId));
@@ -300,7 +307,7 @@ export default function FirmRecordWizard({
     );
     if (incompleteCard) {
       setStep(steps.indexOf(incompleteCard.title));
-      setMessage(`Complete each started table row in "${incompleteCard.title}" before submitting.`);
+      setMessage(t("Complete each started table row in \"{card}\" before submitting.", { card: stepTitle(incompleteCard.title) }));
       return;
     }
     const missingCard = extraCards.find(
@@ -308,7 +315,7 @@ export default function FirmRecordWizard({
     );
     if (missingCard) {
       setStep(steps.indexOf(missingCard.title));
-      setMessage(`Complete at least one field in "${missingCard.title}" before submitting.`);
+      setMessage(t("Complete at least one field in \"{card}\" before submitting.", { card: stepTitle(missingCard.title) }));
       return;
     }
     setLoading(true);
@@ -334,15 +341,15 @@ export default function FirmRecordWizard({
       try {
         localStorage.removeItem(draftKey);
       } catch {
-        setDraftWarning("The saved draft could not be cleared from this browser.");
+        setDraftWarning(t("The saved draft could not be cleared from this browser."));
       }
       if (onSaved) {
         onSaved(res.data, Boolean(initialFirm));
       } else {
-        setMessage(initialFirm ? "Firm record updated successfully." : "All data submitted successfully!");
+        setMessage(t(initialFirm ? "Firm record updated successfully." : "All data submitted successfully!"));
       }
     } catch (err) {
-      const feedback = getSubmitFeedback(err);
+      const feedback = getSubmitFeedback(err, t);
       if (feedback.step !== null) setStep(feedback.step);
       setMessage(feedback.message);
     } finally {
@@ -352,10 +359,10 @@ export default function FirmRecordWizard({
 
   const field = (name, label, value, onChange, type = "text", required = true, opts = null) => (
     <div className="fh-field">
-      <label>{label}</label>
+      <label>{t(label)}</label>
       {opts ? (
         <select name={name} value={value} onChange={onChange} required={required}>
-          {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+          {opts.map((o) => <option key={o} value={o}>{t(o)}</option>)}
         </select>
       ) : (
         <input name={name} type={type} value={value} onChange={onChange} required={required} />
@@ -367,12 +374,12 @@ export default function FirmRecordWizard({
 
   const soilSection = (key, title) => (
     <div className="fh-fieldset" style={{ marginBottom: "1rem" }}>
-      <legend>{title}</legend>
+      <legend>{t(title)}</legend>
       <div className="fh-field">
-        <label>Status</label>
+        <label>{t("Status")}</label>
         <select value={soil[key].status} onChange={(e) => handleSoilChange(key, "status", e.target.value)}>
-          <option value="Yes">Yes</option>
-          <option value="No">No</option>
+          <option value="Yes">{t("Yes")}</option>
+          <option value="No">{t("No")}</option>
         </select>
       </div>
       {soil[key].status === "Yes" && (
@@ -388,14 +395,14 @@ export default function FirmRecordWizard({
 
   return (
     <div className="fh-page">
-      <h2>{initialFirm ? (initialFirm.plotNumber ? `Edit Plot ${initialFirm.plotNumber}` : "Edit firm record") : "New plot"}</h2>
-      <div className="fh-progress" aria-label={`Card ${step + 1} of ${steps.length}`}>
-        <div className="fh-progress-text">Card {step + 1} of {steps.length}</div>
+      <h2>{initialFirm ? (initialFirm.plotNumber ? t("Edit Plot {n}", { n: initialFirm.plotNumber }) : t("Edit firm record")) : t("New plot")}</h2>
+      <div className="fh-progress" aria-label={t("Card {n} of {total}", { n: step + 1, total: steps.length })}>
+        <div className="fh-progress-text">{t("Card {n} of {total}", { n: step + 1, total: steps.length })}</div>
         <div className="fh-progress-bar">
           <span style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
         </div>
       </div>
-      {dynamicCard && <p className="fh-bn">{dynamicCard.bn}</p>}
+      {dynamicCard && lang !== "bn" && <p className="fh-bn">{dynamicCard.bn}</p>}
       {(message || draftWarning) && (
         <p
           ref={messageRef}
@@ -409,8 +416,8 @@ export default function FirmRecordWizard({
       )}
 
       {initialFirm && (
-        <nav className="fh-card-nav" aria-label="Choose a card to edit">
-          <p>Choose a card to edit. Save your changes from any card.</p>
+        <nav className="fh-card-nav" aria-label={t("Choose a card to edit")}>
+          <p>{t("Choose a card to edit. Save your changes from any card.")}</p>
           <div className="fh-card-nav-list">
             {steps.map((title, index) => (
               <button
@@ -420,8 +427,8 @@ export default function FirmRecordWizard({
                 aria-current={index === step ? "step" : undefined}
                 onClick={() => selectStep(index)}
               >
-                <span>Card {index + 1}</span>
-                <strong>{title}</strong>
+                <span>{t("Card {n}", { n: index + 1 })}</span>
+                <strong>{stepTitle(title)}</strong>
               </button>
             ))}
           </div>
@@ -441,23 +448,23 @@ export default function FirmRecordWizard({
         {step === 0 && (
           <>
 <div className="fh-field">
-  <label>Firm Layout (image/pdf)</label>
+  <label>{t("Firm Layout (image/pdf)")}</label>
   <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files[0])} />
-  {file && <small style={{ color: "#008a40" }}>Selected: {file.name}</small>}
+  {file && <small style={{ color: "#008a40" }}>{t("Selected")}: {file.name}</small>}
   {uploadedUrl && (
     <small style={{ color: "#1f2a6b" }}>
-      Uploaded: <a href={uploadedUrl} target="_blank" rel="noreferrer">View file</a>
+      {t("Uploaded")}: <a href={uploadedUrl} target="_blank" rel="noreferrer">{t("View file")}</a>
     </small>
   )}
 </div>
             {field("firmLineNumber", "Firm Line Number", firm.firmLineNumber, handleFirmChange)}
             {field("firmMouza", "Firm Mouza", firm.firmMouza, handleFirmChange)}
             <fieldset className="fh-fieldset">
-              <legend>Firm Boundary</legend>
+              <legend>{t("Firm Boundary")}</legend>
               <div className="fh-grid">
                 {["east", "west", "north", "south"].map((d) => (
                   <div className="fh-field" key={d}>
-                    <label>{d.charAt(0).toUpperCase() + d.slice(1)}</label>
+                    <label>{t(d.charAt(0).toUpperCase() + d.slice(1))}</label>
                     <input name={`boundary_${d}`} value={firm.firmBoundary[d]} onChange={handleFirmChange} />
                   </div>
                 ))}
@@ -522,7 +529,7 @@ export default function FirmRecordWizard({
         {dynamicCard?.years &&
           ["y1", "y2"].map((year, index) => (
             <fieldset className="fh-fieldset" key={year}>
-              <legend>Year {index + 1}</legend>
+              <legend>{t("Year {n}", { n: index + 1 })}</legend>
               <DynamicFields
                 fields={dynamicCard.fields}
                 value={extra[dynamicCard.key][year]}
@@ -537,26 +544,26 @@ export default function FirmRecordWizard({
           ))}
 
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
-          {step > 0 && <button type="button" onClick={prev}>Back</button>}
+          {step > 0 && <button type="button" onClick={prev}>{t("Back")}</button>}
           {step < steps.length - 1 && (
             <button
               type={initialFirm ? "button" : "submit"}
               onClick={initialFirm ? nextAfterValidation : undefined}
             >
-              Next
+              {t("Next")}
             </button>
           )}
           {initialFirm && (
             <button type="submit" disabled={loading}>
-              {loading ? "Saving..." : "Save changes"}
+              {loading ? t("Saving...") : t("Save changes")}
             </button>
           )}
           {!initialFirm && step === steps.length - 1 && (
             <button type="submit" disabled={loading}>
-              {loading ? "Saving..." : "Submit All"}
+              {loading ? t("Saving...") : t("Submit All")}
             </button>
           )}
-          {onClose && <button type="button" onClick={onClose}>Cancel</button>}
+          {onClose && <button type="button" onClick={onClose}>{t("Cancel")}</button>}
         </div>
       </form>
     </div>
@@ -564,14 +571,15 @@ export default function FirmRecordWizard({
 }
 
 function Control({ definition, value, onChange }) {
+  const { t } = useLang();
   if (definition.t === "textarea") {
     return <textarea rows={4} value={value || ""} onChange={(event) => onChange(event.target.value)} />;
   }
   if (definition.t === "select") {
     return (
       <select value={value || ""} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Select…</option>
-        {definition.opts.map((option) => <option key={option} value={option}>{option}</option>)}
+        <option value="">{t("Select…")}</option>
+        {definition.opts.map((option) => <option key={option} value={option}>{t(option)}</option>)}
       </select>
     );
   }
@@ -585,6 +593,7 @@ function Control({ definition, value, onChange }) {
 }
 
 function RowsEditor({ definition, value, onChange }) {
+  const { t, num } = useLang();
   const rows = Array.isArray(value) && value.length ? value : [Object.fromEntries(definition.cols.map((col) => [col.k, ""]))];
   const updateCell = (rowIndex, key, nextValue) =>
     onChange(rows.map((row, index) => index === rowIndex ? { ...row, [key]: nextValue } : row));
@@ -594,25 +603,25 @@ function RowsEditor({ definition, value, onChange }) {
   ]);
   return (
     <div className="fh-rows">
-      <div className="fh-rows-title">{definition.l}</div>
+      <div className="fh-rows-title">{t(definition.l)}</div>
       {rows.map((row, rowIndex) => (
         <div className="fh-row" key={rowIndex}>
           <div className="fh-row-head">
-            <span>#{rowIndex + 1}</span>
+            <span>#{num(rowIndex + 1)}</span>
             {rows.length > 1 && (
               <button
                 type="button"
                 className="fh-mini fh-mini-del"
                 onClick={() => onChange(rows.filter((_, index) => index !== rowIndex))}
               >
-                Remove
+                {t("Remove")}
               </button>
             )}
           </div>
           <div className="fh-grid">
             {definition.cols.map((col) => (
               <div className="fh-field" key={col.k}>
-                <label>{col.l}</label>
+                <label>{t(col.l)}</label>
                 <Control
                   definition={col}
                   value={row[col.k]}
@@ -628,11 +637,11 @@ function RowsEditor({ definition, value, onChange }) {
         className="fh-mini"
         onClick={() => onChange([...rows, Object.fromEntries(definition.cols.map((col) => [col.k, ""]))])}
       >
-        + Add row
+        + {t("Add row")}
       </button>
       {totals.length > 0 && (
         <div className="fh-total">
-          Total: {totals.map(([key, total]) => `${definition.cols.find((col) => col.k === key).l} = ${total}`).join(" | ")}
+          {t("Total")}: {totals.map(([key, total]) => `${t(definition.cols.find((col) => col.k === key).l)} = ${num(total)}`).join(" | ")}
         </div>
       )}
     </div>
@@ -640,10 +649,11 @@ function RowsEditor({ definition, value, onChange }) {
 }
 
 function DynamicFields({ fields, value, onChange }) {
+  const { t } = useLang();
   const setField = (key, nextValue) => onChange({ ...value, [key]: nextValue });
   return fields.map((definition, index) => {
     if (definition.t === "heading") {
-      return <h4 className="fh-h" key={`heading-${index}`}>{definition.l}</h4>;
+      return <h4 className="fh-h" key={`heading-${index}`}>{t(definition.l)}</h4>;
     }
     if (definition.t === "rows") {
       return (
@@ -659,7 +669,7 @@ function DynamicFields({ fields, value, onChange }) {
       const selected = Array.isArray(value[definition.k]) ? value[definition.k] : [];
       return (
         <fieldset className="fh-fieldset" key={definition.k}>
-          <legend>{definition.l}</legend>
+          <legend>{t(definition.l)}</legend>
           <div className="fh-checks">
             {definition.opts.map((option) => (
               <label className="fh-check" key={option}>
@@ -673,7 +683,7 @@ function DynamicFields({ fields, value, onChange }) {
                       : selected.filter((item) => item !== option),
                   )}
                 />
-                <span>{option}</span>
+                <span>{t(option)}</span>
               </label>
             ))}
           </div>
@@ -682,7 +692,7 @@ function DynamicFields({ fields, value, onChange }) {
     }
     return (
       <div className="fh-field" key={definition.k}>
-        <label>{definition.l}</label>
+        <label>{t(definition.l)}</label>
         <Control
           definition={definition}
           value={value[definition.k]}
