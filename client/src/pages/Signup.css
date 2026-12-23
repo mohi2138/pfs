@@ -64,6 +64,7 @@
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.45;
+  word-spacing: 0.08em;
   color: var(--su-text);
 }
 
